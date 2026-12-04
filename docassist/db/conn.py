@@ -56,8 +56,8 @@ def agent_conn() -> psycopg.Connection:
     return _connect(get_settings().agent_url, vector=False)
 
 
-def init_schema() -> None:
+def init_schema(url: str | None = None) -> None:
     sql = SCHEMA.read_text()
     # plain connection: the vector type may not exist yet, so no register_vector here
-    with psycopg.connect(get_settings().database_url, autocommit=True) as conn:
+    with psycopg.connect(url or get_settings().database_url, autocommit=True) as conn:
         conn.execute(sql)
