@@ -30,7 +30,8 @@ def generate(seed: int = 42) -> None:
 
 
 @app.command()
-def index(fault_after: int = typer.Option(None, help="inject a crash after N items (recovery demo)")) -> None:
+def index(fault_after: int = typer.Option(None, help="inject a crash after N items (recovery demo)"),
+          verify: bool = typer.Option(False, help="re-hash every file, ignoring stat signatures (full audit)")) -> None:
     """Incremental indexing run (new / changed / acl-only / deleted files only)."""
     from docassist.db.conn import init_schema
     from docassist.ingest.indexer import index_stats, load_business, run_index
@@ -45,7 +46,7 @@ def index(fault_after: int = typer.Option(None, help="inject a crash after N ite
             typer.echo(f"  {st['processed']}/{st['total']} processed, embedded={st['embedded_chunks']}", err=True)
 
     try:
-        _print(run_index(fault_after=fault_after, progress=progress))
+        _print(run_index(fault_after=fault_after, progress=progress, verify=verify))
     finally:
         _print(index_stats())
 

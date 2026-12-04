@@ -17,6 +17,7 @@ class SourceItem:
     mtime: float
     size: int
     principals: list[str]
+    signature: str = ""  # mtime_ns:size:ctime_ns:inode
 
 
 class LocalFolderSource:
@@ -30,7 +31,8 @@ class LocalFolderSource:
         for p in sorted(self.root.rglob("*.md")):
             st = p.stat()
             doc_id = p.relative_to(self.root).as_posix()
-            yield SourceItem(doc_id, st.st_mtime, st.st_size, effective_acl(doc_id, self._acl))
+            sig = f"{st.st_mtime_ns}:{st.st_size}:{st.st_ctime_ns}:{st.st_ino}"
+            yield SourceItem(doc_id, st.st_mtime, st.st_size, effective_acl(doc_id, self._acl), sig)
 
     def read(self, doc_id: str) -> str:
         return (self.root / doc_id).read_text()

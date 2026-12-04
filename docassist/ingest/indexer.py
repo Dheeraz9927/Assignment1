@@ -7,6 +7,7 @@ that did not commit. `run_items` records the plan and per-item status for observ
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from collections.abc import Callable
@@ -41,6 +42,9 @@ class PlanItem:
     size: int = 0
     text: str | None = None
     content_hash: str | None = None
+    stat_sig: str = ""
+    checked_ns: int | None = None  # wall clock (ns) when this run started scanning; stored as stat_checked_ns
+    reason: str = ""  # why content was re-hashed: "stat" (signature changed), "racy" or "verify" (audit sample)
 
 
 # ----------------------------------------------------------------------------- identity + business data
@@ -90,31 +94,73 @@ def load_business() -> dict:
 
 
 # ----------------------------------------------------------------------------- planning
-def plan_changes(source: LocalFolderSource) -> list[PlanItem]:
+def in_verify_sample(doc_id: str, fraction: float, sweep: int) -> bool:
+    """Rolling audit: each run re-hashes a different `fraction` of the files, so every file is verified once
+    every 1/fraction runs (e.g. 0.02 -> once every 50 runs), whatever its stat signature says."""
+    if fraction >= 1:
+        return True
+    if fraction <= 0:
+        return False
+    pos = int(hashlib.sha1(doc_id.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+    return (pos - sweep * fraction) % 1.0 < fraction
+
+
+def is_racily_clean(stat_sig: str | None, checked_ns: int | None, window_ns: int) -> bool:
+    """Git's "racily clean" rule. If the file's mtime or ctime was within `window_ns` of the moment we recorded
+    its signature, a later edit in the same timestamp tick (same size, same inode) would leave the signature
+    unchanged. Such a signature proves nothing, so the content is re-hashed until the signature has been
+    recorded comfortably after the file's last change."""
+    if not stat_sig or checked_ns is None:
+        return False
+    mtime_ns, _size, ctime_ns, _ino = (int(x) for x in stat_sig.split(":"))
+    return max(mtime_ns, ctime_ns) >= checked_ns - window_ns
+
+
+def plan_changes(source: LocalFolderSource, verify_fraction: float = 0.0, sweep: int = 0,
+                 stats: dict | None = None) -> list[PlanItem]:
+    """Decide what changed. Content is hashed when the stat signature changed, when the stored signature is
+    racily clean (recorded too close to the file's last change to be trusted), or when the file is in this run's
+    verification sample. The hash, not the stat, decides whether the document is re-embedded."""
+    scan_ns = time.time_ns()  # taken before listing, so it is never later than any read that follows
+    window_ns = int(get_settings().racy_window_ms * 1_000_000)
     with owner_conn() as conn:
         known = {r[0]: r[1:] for r in conn.execute(
-            "SELECT doc_id, content_hash, acl_hash, mtime, size_bytes FROM documents")}
+            "SELECT doc_id, content_hash, acl_hash, stat_sig, stat_checked_ns FROM documents")}
+    st = stats if stats is not None else {}
+    st.update(hashed_files=0, hashed_bytes=0, verify_checked=0, verify_mismatch=0, racy_checked=0, racy_changed=0)
     plan: list[PlanItem] = []
     seen: set[str] = set()
     for it in source.list():
         seen.add(it.doc_id)
         ah = acl_hash(it.principals)
+        base = {"principals": it.principals, "mtime": it.mtime, "size": it.size, "stat_sig": it.signature,
+                "checked_ns": scan_ns}
         if it.doc_id not in known:
-            plan.append(PlanItem(it.doc_id, "new", it.principals, it.mtime, it.size))
+            plan.append(PlanItem(it.doc_id, "new", **base))
             continue
-        c_hash, a_hash, mtime, size = known[it.doc_id]
-        if mtime == it.mtime and size == it.size:  # fast path: content untouched
+        c_hash, a_hash, sig, checked = known[it.doc_id]
+        sig_same = sig == it.signature
+        racy = sig_same and is_racily_clean(sig, checked, window_ns)
+        audit = sig_same and in_verify_sample(it.doc_id, verify_fraction, sweep)
+        if sig_same and not racy and not audit:  # fast path: the signature is trustworthy and unchanged
             if a_hash != ah:
-                plan.append(PlanItem(it.doc_id, "acl_only", it.principals, it.mtime, it.size))
+                plan.append(PlanItem(it.doc_id, "acl_only", **base))
             continue
         text = source.read(it.doc_id)
         h = source.content_hash(text)
+        st["hashed_files"] += 1
+        st["hashed_bytes"] += it.size
+        st["verify_checked"] += int(audit)
+        st["racy_checked"] += int(racy)
+        reason = "racy" if racy else "verify" if audit else "stat"
         if h != c_hash:
-            plan.append(PlanItem(it.doc_id, "changed", it.principals, it.mtime, it.size, text, h))
+            st["verify_mismatch"] += int(audit)
+            st["racy_changed"] += int(racy)
+            plan.append(PlanItem(it.doc_id, "changed", **base, text=text, content_hash=h, reason=reason))
         elif a_hash != ah:
-            plan.append(PlanItem(it.doc_id, "acl_only", it.principals, it.mtime, it.size))
-        else:  # file rewritten with identical content: refresh stat only, no re-embedding
-            plan.append(PlanItem(it.doc_id, "touch", it.principals, it.mtime, it.size))
+            plan.append(PlanItem(it.doc_id, "acl_only", **base))
+        elif not sig_same or racy:  # identical content: refresh the signature (and its timestamp), no re-embedding
+            plan.append(PlanItem(it.doc_id, "touch", **base))
     plan += [PlanItem(d, "deleted") for d in known.keys() - seen]
     return plan
 
@@ -123,12 +169,15 @@ def plan_changes(source: LocalFolderSource) -> list[PlanItem]:
 def _apply_doc(cur, item: PlanItem, chunks, vectors) -> None:
     title = title_of(item.text or "", item.doc_id)
     cur.execute(
-        """INSERT INTO documents (doc_id, title, content_hash, acl_hash, mtime, size_bytes)
-           VALUES (%s,%s,%s,%s,%s,%s)
+        """INSERT INTO documents (doc_id, title, content_hash, acl_hash, mtime, size_bytes, stat_sig,
+                                  stat_checked_ns)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
            ON CONFLICT (doc_id) DO UPDATE SET title=EXCLUDED.title, content_hash=EXCLUDED.content_hash,
              acl_hash=EXCLUDED.acl_hash, mtime=EXCLUDED.mtime, size_bytes=EXCLUDED.size_bytes,
+             stat_sig=EXCLUDED.stat_sig, stat_checked_ns=EXCLUDED.stat_checked_ns,
              version=documents.version + 1, indexed_at=now()""",
-        (item.doc_id, title, item.content_hash, acl_hash(item.principals), item.mtime, item.size))
+        (item.doc_id, title, item.content_hash, acl_hash(item.principals), item.mtime, item.size, item.stat_sig,
+         item.checked_ns))
     cur.execute("DELETE FROM chunks WHERE doc_id=%s", (item.doc_id,))
     cur.executemany("INSERT INTO chunks (chunk_id, doc_id, ord, text, chunk_hash, embedding) VALUES (%s,%s,%s,%s,%s,%s)",
                     [(f"{item.doc_id}#{c.ord}", item.doc_id, c.ord, c.text, c.chunk_hash, v)
@@ -142,8 +191,9 @@ def _apply_acl(cur, item: PlanItem) -> None:
 
 
 def run_index(fault_after: int | None = None, progress: Callable[[dict], None] | None = None,
-              batch_docs: int = 32) -> dict:
-    """Run one incremental indexing pass. `fault_after` injects a crash after N processed items (demo/tests)."""
+              batch_docs: int = 32, verify: bool = False) -> dict:
+    """Run one incremental indexing pass. `fault_after` injects a crash after N processed items (demo/tests).
+    `verify` re-hashes every file regardless of its stat signature (otherwise settings.verify_fraction applies)."""
     s = get_settings()
     source = LocalFolderSource(s.corpus_dir)
     embedder = get_embedder()
@@ -154,7 +204,12 @@ def run_index(fault_after: int | None = None, progress: Callable[[dict], None] |
             raise IndexBusy("another indexing run is in progress")
         sync_identity()
         t0 = time.time()
-        plan = plan_changes(source)
+        with owner_conn() as conn:
+            sweep = conn.execute("SELECT count(*) FROM index_runs WHERE status='completed'").fetchone()[0]
+        hstats: dict = {}
+        t_plan = time.time()
+        plan = plan_changes(source, 1.0 if verify else s.verify_fraction, sweep, hstats)
+        hstats["plan_seconds"] = round(time.time() - t_plan, 3)
         counts = {a: sum(1 for p in plan if p.action == a) for a in ("new", "changed", "acl_only", "deleted", "touch")}
         counts["unchanged"] = sum(1 for _ in source.list()) - sum(counts[a] for a in ("new", "changed", "acl_only", "touch"))
 
@@ -170,7 +225,7 @@ def run_index(fault_after: int | None = None, progress: Callable[[dict], None] |
                                       [(run_id, p.doc_id, p.action) for p in plan if p.action != "touch"])
 
         stats = {"run_id": run_id, "plan": counts, "processed": 0, "total": len(plan), "embedded_chunks": 0,
-                 "reused_chunks": 0, "resumed_from": prev[0] if prev else None}
+                 "reused_chunks": 0, "resumed_from": prev[0] if prev else None, "change_detection": hstats}
         calls_before = embedder.calls
         chunk_total = 0  # chunks (re)written; reused = served from the embedding cache, not the model
         try:
@@ -183,12 +238,13 @@ def run_index(fault_after: int | None = None, progress: Callable[[dict], None] |
                         if p.action == "deleted":
                             cur.execute("DELETE FROM documents WHERE doc_id=%s", (p.doc_id,))
                         elif p.action == "acl_only":
-                            cur.execute("UPDATE documents SET acl_hash=%s, mtime=%s WHERE doc_id=%s",
-                                        (acl_hash(p.principals), p.mtime, p.doc_id))
+                            cur.execute("UPDATE documents SET acl_hash=%s, mtime=%s, stat_sig=%s, stat_checked_ns=%s "
+                                        "WHERE doc_id=%s",
+                                        (acl_hash(p.principals), p.mtime, p.stat_sig, p.checked_ns, p.doc_id))
                             _apply_acl(cur, p)
                         else:
-                            cur.execute("UPDATE documents SET mtime=%s, size_bytes=%s WHERE doc_id=%s",
-                                        (p.mtime, p.size, p.doc_id))
+                            cur.execute("UPDATE documents SET mtime=%s, size_bytes=%s, stat_sig=%s, stat_checked_ns=%s "
+                                        "WHERE doc_id=%s", (p.mtime, p.size, p.stat_sig, p.checked_ns, p.doc_id))
                         cur.execute("UPDATE run_items SET status='done' WHERE run_id=%s AND doc_id=%s", (run_id, p.doc_id))
                     stats["processed"] += 1
                     if fault_after is not None and stats["processed"] >= fault_after:

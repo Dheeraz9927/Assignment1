@@ -28,6 +28,12 @@ CREATE TABLE IF NOT EXISTS documents (
     version      int NOT NULL DEFAULT 1,
     indexed_at   timestamptz NOT NULL DEFAULT now()
 );
+-- stat signature "mtime_ns:size:ctime_ns:inode". ctime cannot be set by user tools (touch/restore bump it), so
+-- an edit that keeps size and mtime still changes the signature. NULL (older rows) simply forces one re-hash.
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS stat_sig text;
+-- when that signature was recorded (ns, the run's scan start). A signature recorded within racy_window_ms of the
+-- file's own mtime/ctime is "racily clean" (Git's term): a same-tick edit could hide behind it, so it is re-hashed.
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS stat_checked_ns bigint;
 
 -- ACL lives in its own table and is JOINED at query time, so a permission change never needs re-embedding.
 CREATE TABLE IF NOT EXISTS doc_acl (

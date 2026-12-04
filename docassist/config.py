@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     embedder: str = "ollama"
     llm_timeout_s: float = 300.0
 
+    # Indexer change detection: share of unchanged-looking files whose content is re-hashed on every run
+    # (a rolling audit that catches edits the stat signature cannot see). 0 disables; --verify forces 1.0.
+    verify_fraction: float = 0.0
+    # Git's "racily clean" rule: a signature recorded within this many ms of the file's own mtime/ctime is not
+    # trusted on the next run (a same-tick edit could hide behind it). 2 s covers 1 s (HFS+, ext3) and 2 s (FAT)
+    # timestamp resolution plus small clock skew on network mounts.
+    racy_window_ms: int = 2000
+
     # Retrieval / chunking (the eval gate guards these)
     chunk_size: int = 120  # words
     chunk_overlap: int = 25  # words
