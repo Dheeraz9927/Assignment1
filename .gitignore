@@ -11,3 +11,6 @@ eval/results/*.json
 !eval/results/gate_failure_run.json
 .env
 .DS_Store
+
+# long-document corpus for the chunking study (regenerate with: docassist generate --long-docs)
+/data_long/

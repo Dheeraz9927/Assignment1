@@ -118,9 +118,28 @@ class Doc:
     project: str | None = None
 
 
+# Long-document mode: realistic padding (background, scope, process, risks ...) around the same facts, so chunk
+# size actually matters. Uses its own random stream, so ids, facts and the eval set are identical to the default.
+SECTIONS = ["Background", "Scope", "Roles and responsibilities", "Process", "Dependencies", "Risks and mitigations",
+            "Communication plan", "Open questions", "Glossary", "Revision history"]
+_SUBJ = ["The owning team", "The steering group", "Each workstream lead", "The review board", "Regional managers",
+         "The programme office", "Internal audit", "The service desk", "Stakeholders", "The platform group"]
+_VERB = ["reviews", "documents", "tracks", "escalates", "signs off", "consolidates", "monitors", "prioritises",
+         "communicates", "validates"]
+_OBJ = ["open actions and their owners", "changes to scope and timelines", "risks that affect delivery",
+        "dependencies on other teams", "the status of each milestone", "decisions taken in the weekly sync",
+        "feedback from affected users", "exceptions to the standard process", "lessons learned after each phase",
+        "the quality of incoming requests"]
+_TAIL = ["on a regular cadence.", "before the next planning cycle.", "as part of the standard governance.",
+         "using the shared tracker.", "with input from the relevant departments.", "and records the outcome.",
+         "so that nothing is lost between handovers.", "in line with company policy."]
+
+
 class Generator:
-    def __init__(self, seed: int = 42):
+    def __init__(self, seed: int = 42, long_docs: bool = False):
         self.rng = random.Random(seed)
+        self.long_docs = long_docs
+        self.pad_rng = random.Random(seed * 7919 + 1)
         self.used_ids: set[str] = set()
         self.users: list[dict] = []
         self.groups: dict[str, dict] = {}
@@ -150,7 +169,27 @@ class Generator:
         f = self.filler()
         cut = self.rng.randint(1, max(1, len(f) - 1))
         paras = [" ".join(f[:cut])] + core + [" ".join(f[cut:])]
+        if self.long_docs:
+            paras = self._pad(paras)
         return f"# {title}\n\n" + "\n\n".join(p for p in paras if p) + "\n"
+
+    def _pad(self, paras: list[str]) -> list[str]:
+        """Surround the original paragraphs with 300-1,200 words of generic sections; the facts land at a random
+        position (beginning, middle or end) of the document."""
+        r = self.pad_rng
+        target = r.randint(300, 1200)
+        sections: list[str] = []
+        words = 0
+        for name in r.sample(SECTIONS, len(SECTIONS)):
+            if words >= target:
+                break
+            sents = [f"{r.choice(_SUBJ)} {r.choice(_VERB)} {r.choice(_OBJ)} {r.choice(_TAIL)}"
+                     for _ in range(r.randint(4, 12))]
+            sec = f"## {name}\n" + " ".join(sents)
+            sections.append(sec)
+            words += len(sec.split())
+        at = r.randint(0, len(sections))
+        return sections[:at] + paras + sections[at:]
 
     # ------------------------------------------------------------------ identity
     def make_identity(self) -> None:
@@ -653,11 +692,12 @@ class Generator:
 
 
 # ----------------------------------------------------------------------------- entry points
-def generate(seed: int = 42, data_dir: Path | None = None, eval_dir: Path | None = None) -> dict:
+def generate(seed: int = 42, data_dir: Path | None = None, eval_dir: Path | None = None,
+             long_docs: bool = False) -> dict:
     s = get_settings()
     data_dir = data_dir or s.data_dir
     eval_dir = eval_dir or s.eval_dir
-    g = Generator(seed)
+    g = Generator(seed, long_docs=long_docs)
     g.make_identity()
     g.make_all_docs()
     flat = g.flatten()  # after projects created their groups

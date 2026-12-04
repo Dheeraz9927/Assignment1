@@ -41,8 +41,10 @@ def reader_conn(principals: list[str]) -> Iterator[psycopg.Connection]:
         with conn.cursor() as cur:
             cur.execute("SET TRANSACTION READ ONLY")
             cur.execute("SELECT set_config('app.principals', %s, true)", (",".join(principals),))
-            cur.execute("SET LOCAL hnsw.ef_search = 100")
+            cur.execute(f"SET LOCAL hnsw.ef_search = {int(get_settings().hnsw_ef_search)}")
             cur.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
+            if get_settings().exact_search:  # measurement only: skip the approximate index, rank exactly
+                cur.execute("SET LOCAL enable_indexscan = off")
         yield conn
         conn.rollback()  # read only; nothing to commit
     finally:

@@ -36,7 +36,7 @@ class Answer:
     question: str
     answer: str
     refused: bool
-    citations: list[dict] = field(default_factory=list)  # [{n, chunk_id, doc_id, title, snippet}]
+    citations: list[dict] = field(default_factory=list)  # [{n, chunk_id, doc_id, title, snippet, text}]
     retrieved: list[dict] = field(default_factory=list)
     debug: dict = field(default_factory=dict)
 
@@ -148,6 +148,7 @@ def answer_question(user_id: str, question: str, llm: ChatLLM | None = None, ans
         return Answer(question, REFUSAL, True, [], retrieved,
                       dict(debug, reason=f"cited sources do not mention {', '.join(missing)}"))
     citations = [{"n": n, "chunk_id": hits[n - 1].chunk_id, "doc_id": hits[n - 1].doc_id,
-                  "title": hits[n - 1].title, "snippet": hits[n - 1].text[:400]} for n in valid]
+                  "title": hits[n - 1].title, "snippet": hits[n - 1].text[:400], "text": hits[n - 1].text}
+                 for n in valid]
     debug["total_ms"] = round((time.time() - t0) * 1000, 1)
     return Answer(question, text, False, citations, retrieved, debug)

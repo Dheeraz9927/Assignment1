@@ -134,11 +134,14 @@ changes needed 0 embeddings.
 | Answer correctness | 1.000 | 0.813 |
 | Citation precision | 1.000 | 1.000 |
 | Citation recall | 0.896 | 0.708 |
-| Groundedness | 0.896 | 0.885 |
+| Groundedness¹ | 0.896 | 0.885 |
 | Refusal accuracy (unanswerable + denied) | 1.000 | 1.000 |
 | False refusal rate | 0.000 | 0.188 |
 | **Permission leaks** | **0** | **0** |
 | Gate | **PASS** | **FAIL** |
+
+¹ Groundedness as scored at the time. A later fix scores it against the full cited chunk instead of its
+400-character preview, and the baseline is now 1.000. See [docs/review/02-chunk-size.md](docs/review/02-chunk-size.md).
 
 The same results in GitHub Actions:
 - `main` [passes the gate](https://github.com/Dheeraz9927/Assignment1/actions/runs/45063166414) with 64/64.

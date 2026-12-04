@@ -39,9 +39,10 @@ def results_conn() -> psycopg.Connection:
 
 def current_config() -> dict:
     s = get_settings()
-    return {"chunk_size": s.chunk_size, "chunk_overlap": s.chunk_overlap, "top_k": s.top_k, "hybrid": s.hybrid,
+    return {"chunk_size": s.chunk_size, "chunk_overlap": s.chunk_overlap, "chunker": s.chunker, "top_k": s.top_k,
+            "hybrid": s.hybrid, "exact_search": s.exact_search, "hnsw_ef_search": s.hnsw_ef_search,
             "answerer": s.answerer, "gen_model": s.gen_model if s.answerer == "ollama" else None,
-            "embed_model": s.embed_model}
+            "embed_model": s.embed_model, "corpus": s.data_dir.name}
 
 
 def run_eval(label: str = "", resume: str | None = None, limit: int | None = None,

@@ -87,7 +87,8 @@ def score_item(item: dict, ans: dict, user_can_open) -> dict:
             "correct": all(hits) and not ans["refused"],
             "citation_precision": (len(set(cited_docs) & set(expected)) / len(cited_docs)) if cited_docs else None,
             "citation_recall": len(set(cited_docs) & set(expected)) / len(expected),
-            "groundedness": groundedness(ans["answer"], [c["snippet"] for c in ans["citations"]])
+            # score against the full cited chunk, not the 400-character preview shown in the UI
+            "groundedness": groundedness(ans["answer"], [c.get("text") or c["snippet"] for c in ans["citations"]])
             if not ans["refused"] else None,
             "false_refusal": ans["refused"],
         })

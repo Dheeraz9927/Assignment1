@@ -50,9 +50,14 @@ class Settings(BaseSettings):
     # Retrieval / chunking (the eval gate guards these)
     chunk_size: int = 120  # words
     chunk_overlap: int = 25  # words
+    chunker: str = "words"  # words (fixed word windows) | sentences (whole sentences packed up to chunk_size)
     top_k: int = 5
     candidate_k: int = 40
     hybrid: bool = True
+    # Measurement only: exact nearest-neighbour search instead of the approximate HNSW index, so a retrieval
+    # comparison measures chunking and embeddings rather than the luck of an index build. Slow at scale.
+    exact_search: bool = False
+    hnsw_ef_search: int = 100  # HNSW candidate list per query: higher = better recall, slower
     rrf_k: int = 60
 
     # Agent

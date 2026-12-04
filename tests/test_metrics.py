@@ -67,3 +67,15 @@ def test_aggregate_counts():
     r = score_item(item, _ans("budget of $4.2 million [1]", False, ["a.md", "b.md"], ["a.md"]), lambda d: True)
     m = aggregate([r])
     assert m["recall_at_5"] == 1.0 and m["answer_correctness"] == 1.0 and m["citation_precision"] == 1.0
+
+
+def test_groundedness_uses_the_full_cited_chunk_not_the_preview():
+    """Regression: groundedness used to be scored against the 400-character UI preview, so a fact that sits later
+    in a long chunk counted as unsupported."""
+    item = {"id": "q1", "type": "factual", "user": "u", "question": "?", "expected_answer": "",
+            "expected_doc_ids": ["a.md"], "must_include": [["4.2 million"]]}
+    text = "Background. " + "The steering group reviews open actions weekly. " * 20 + "The approved budget is 4.2 million."
+    ans = _ans("The approved budget is 4.2 million [1].", False, ["a.md"], ["a.md"])
+    ans["citations"][0].update(snippet=text[:400], text=text)
+    assert "4.2" not in text[:400]
+    assert score_item(item, ans, lambda d: True)["groundedness"] == 1.0

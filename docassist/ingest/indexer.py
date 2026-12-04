@@ -257,7 +257,7 @@ def run_index(fault_after: int | None = None, progress: Callable[[dict], None] |
                         if p.text is None:
                             p.text = source.read(p.doc_id)
                             p.content_hash = source.content_hash(p.text)
-                        chunks = chunk_text(p.text, title_of(p.text, p.doc_id), s.chunk_size, s.chunk_overlap)
+                        chunks = chunk_text(p.text, title_of(p.text, p.doc_id), s.chunk_size, s.chunk_overlap, s.chunker)
                         prepared.append((p, chunks))
                     all_texts = [c.text for _, cs in prepared for c in cs]
                     vecs = embedder.embed(all_texts, "document")

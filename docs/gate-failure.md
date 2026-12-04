@@ -37,6 +37,10 @@ exist. With hybrid retrieval on, both environments score 64 of 64.
 
 ## Gate output (local run)
 
+*Groundedness here was scored against each cited chunk's 400-character preview. That was later fixed to use
+the full chunk; see [review/02-chunk-size.md](review/02-chunk-size.md). The verdict is unchanged: the failing checks were
+recall, MRR, correctness, citation recall and false refusals.*
+
 | check | kind | value | threshold | baseline | result |
 |---|---|---|---|---|---|
 | recall_at_5 | floor | 0.8125 | 0.9 |  | **FAIL** |

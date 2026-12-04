@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 import typer
 
@@ -22,11 +23,15 @@ def init() -> None:
 
 
 @app.command()
-def generate(seed: int = 42) -> None:
+def generate(seed: int = 42,
+             long_docs: bool = typer.Option(False, help="pad every document to 300-1,200 words (chunking study)"),
+             data_dir: Path = typer.Option(None, help="write the corpus here instead of the configured data dir"),
+             eval_dir: Path = typer.Option(None, help="write questions.jsonl here instead of the configured eval dir"),
+             ) -> None:
     """Generate the synthetic corpus, directory, business data and eval questions."""
     from docassist.data.generate import generate as gen
 
-    _print(gen(seed))
+    _print(gen(seed, data_dir=data_dir, eval_dir=eval_dir, long_docs=long_docs))
 
 
 @app.command()
@@ -91,6 +96,7 @@ def eval_cmd(
     limit: int = None,
     chunk_size: int = None,
     chunk_overlap: int = None,
+    chunker: str = typer.Option(None, help="words (default) or sentences"),
     top_k: int = None,
     hybrid: bool = typer.Option(None, "--hybrid/--no-hybrid"),
     answerer: str = None,
@@ -100,13 +106,15 @@ def eval_cmd(
     """Run the evaluation set; optionally enforce the release gate."""
     from docassist.evaluation.experiments import apply_config
 
-    apply_config(chunk_size, chunk_overlap, top_k, hybrid, answerer)
+    apply_config(chunk_size, chunk_overlap, top_k, hybrid, answerer, chunker)
     from docassist.config import get_settings
     from docassist.db.conn import init_schema
     from docassist.evaluation.runner import run_eval
     from docassist.ingest.indexer import index_stats, run_index
 
     init_schema()
+    if get_settings().results_database_url:  # experiments index into their own DB but report to this one
+        init_schema(get_settings().results_database_url)
     typer.echo("incremental index for this configuration ...", err=True)
     typer.echo(json.dumps({k: run_index()[k] for k in ("plan", "embedded_chunks")}), err=True)
     typer.echo(json.dumps(index_stats()), err=True)
@@ -152,3 +160,18 @@ def grant(user: str, group: str, revoke: bool = False) -> None:
 
 if __name__ == "__main__":
     app()
+
+
+# ----------------------------------------------------------------------------- measurement studies
+@app.command()
+def sweep(configs: str = typer.Option("60:10,120:25,300:50,500:100",
+                                      help="size:overlap[:chunker] in words, e.g. 120:25 or 120:0:sentences"),
+          modes: str = typer.Option("hybrid,vector", help="hybrid (full system) and/or vector (dense only)"),
+          tag: str = typer.Option("default", help="name for the output file eval/studies/sweep-<tag>.json")) -> None:
+    """Chunk-size study: evaluate each configuration on its own index."""
+    from docassist.evaluation.studies import run_sweep
+
+    pairs = [(int(p[0]), int(p[1]), p[2] if len(p) > 2 else "words") for p in (c.split(":") for c in configs.split(","))]
+    out = run_sweep(pairs, modes.split(","), tag, log=lambda m: typer.echo(m, err=True))
+    _print([{k: r[k] for k in ("chunk_size", "overlap", "chunker", "mode", "chunks", "recall_at_5", "mrr", "answer_correctness",
+                               "passed")} for r in out["rows"]])

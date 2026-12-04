@@ -1,0 +1,30 @@
+{
+ "study": "sweep",
+ "tag": "long-ef100",
+ "corpus": "data_long",
+ "rows": [
+  {
+   "chunk_size": 120,
+   "overlap": 25,
+   "chunker": "words",
+   "mode": "vector",
+   "run_id": "20261204-162620-cce9",
+   "chunks": 52194,
+   "documents": 5540,
+   "passed": 30,
+   "questions": 64,
+   "gate_passed": false,
+   "seconds": 8.6,
+   "recall_at_5": 0.4583,
+   "mrr": 0.3497,
+   "ndcg_at_5": 0.3748,
+   "answer_correctness": 0.2917,
+   "citation_precision": 1.0,
+   "citation_recall": 0.4583,
+   "groundedness": 1.0,
+   "refusal_accuracy": 1.0,
+   "false_refusal_rate": 0.5417,
+   "leakage_count": 0
+  }
+ ]
+}
