@@ -65,6 +65,17 @@ services:
     depends_on:
       api: {condition: service_healthy}
 
+  # Optional PgBouncer in transaction-pooling mode (docs/review/03): docker compose --profile pgbouncer up -d
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p0
+    volumes:
+      - ./docker/pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./docker/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    ports: ["6432:6432"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    profiles: [pgbouncer]
+
   # Optional containerised Ollama (large image; CPU-only on macOS).
   ollama:
     image: ollama/ollama:latest

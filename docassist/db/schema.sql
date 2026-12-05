@@ -172,6 +172,14 @@ GRANT SELECT ON ALL TABLES IN SCHEMA biz TO agent_ro;
 ALTER ROLE agent_ro SET default_transaction_read_only = on;
 ALTER ROLE agent_ro SET statement_timeout = '5s';
 
+-- The end user reaches Postgres as a transaction-local setting (app.principals / app.sql_roles) that the
+-- application sets with SET LOCAL. set_config() is executable by PUBLIC by default, which would let any SELECT
+-- run by a pooled role rewrite its own identity in the middle of a query, e.g.
+--   SELECT count(*) FROM salaries WHERE set_config('app.sql_roles', 'hr', true) IS NOT NULL
+-- Revoking it means the identity can only be set by a SET statement, which the agent's single-SELECT execution
+-- path cannot send. Superusers (schema owner, indexer) are unaffected.
+REVOKE EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) FROM PUBLIC;
+
 -- ---------------------------------------------------------------- row level security (defense in depth)
 ALTER TABLE chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE documents ENABLE ROW LEVEL SECURITY;

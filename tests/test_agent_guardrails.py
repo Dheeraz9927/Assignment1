@@ -127,9 +127,9 @@ def test_database_role_cannot_write_even_if_guard_bypassed(indexed):
 def test_rls_backstop_hides_salaries_without_role(indexed):
     conn = agent_conn()
     try:
-        conn.execute("SELECT set_config('app.sql_roles', 'staff', true)")
+        conn.execute("SET LOCAL app.sql_roles = 'staff'")
         assert conn.execute("SELECT count(*) FROM biz.salaries").fetchone()[0] == 0
-        conn.execute("SELECT set_config('app.sql_roles', 'hr', true)")
+        conn.execute("SET LOCAL app.sql_roles = 'hr'")
         assert conn.execute("SELECT count(*) FROM biz.salaries").fetchone()[0] > 0
     finally:
         conn.close()

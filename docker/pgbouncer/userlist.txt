@@ -1,0 +1,4 @@
+; Throw-away local development passwords for the synthetic-data database (same as schema.sql / docker-compose.yml).
+"docassist" "docassist"
+"app_reader" "app_reader_dev"
+"agent_ro" "agent_ro_dev"

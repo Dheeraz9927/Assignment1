@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     embedder: str = "ollama"
     llm_timeout_s: float = 300.0
 
+    # Connection pools for the query-time roles (one pool per role, shared by all requests)
+    pool_min: int = 1
+    pool_max: int = 10
+
     # Indexer change detection: share of unchanged-looking files whose content is re-hashed on every run
     # (a rolling audit that catches edits the stat signature cannot see). 0 disables; --verify forces 1.0.
     verify_fraction: float = 0.0

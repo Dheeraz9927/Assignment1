@@ -8,7 +8,7 @@ import decimal
 from docassist.agent.audit import ToolContext, audited
 from docassist.agent.sql_guard import allowed_tables, roles_for, validate
 from docassist.config import get_settings
-from docassist.db.conn import agent_conn
+from docassist.db.conn import agent_scoped_conn
 from docassist.retrieval.search import search
 
 
@@ -32,19 +32,12 @@ def sql_query(ctx: ToolContext, sql: str) -> dict:
     s = get_settings()
     roles = roles_for(ctx.principals)
     q = validate(str(sql), roles, s.sql_row_limit)
-    conn = agent_conn()
-    try:
-        with conn.cursor() as cur:
-            cur.execute("SET TRANSACTION READ ONLY")
-            cur.execute("SET LOCAL search_path = biz")
-            cur.execute(f"SET LOCAL statement_timeout = {int(s.sql_timeout_ms)}")
-            cur.execute("SELECT set_config('app.sql_roles', %s, true)", (",".join(sorted(roles)),))
-            cur.execute(q.sql)
-            cols = [d.name for d in cur.description]
-            rows = [[_jsonable(v) for v in r] for r in cur.fetchall()]
-        conn.rollback()
-    finally:
-        conn.close()
+    with agent_scoped_conn(sorted(roles), s.sql_timeout_ms) as conn, conn.cursor() as cur:
+        # prepare=True sends the query as one prepared statement: the server refuses a second statement
+        # ("...; SET LOCAL app.sql_roles = 'hr'") even if the guard were bypassed.
+        cur.execute(q.sql, prepare=True)
+        cols = [d.name for d in cur.description]
+        rows = [[_jsonable(v) for v in r] for r in cur.fetchall()]
     return {"columns": cols, "rows": rows, "row_count": len(rows), "executed_sql": q.sql}
 
 
