@@ -2,8 +2,10 @@
 
   * sweep      - retrieval and answer quality across chunk sizes (each config gets its own index database)
   * stability  - the same build evaluated N times with caches off: how much do the scores move?
+  * bench      - latency per pipeline stage and token usage over a 1,000-question mix
+  * load       - open-loop load test: questions arrive at random (Poisson) times at several rates
 
-Each study writes a JSON file to eval/studies/.
+Each study writes a JSON file and a markdown table to eval/studies/.
 """
 
 from __future__ import annotations
@@ -34,6 +36,33 @@ def _no_cache(temperature: float = 0.0) -> None:
     os.environ.update(DOCASSIST_LLM_CACHE="false", DOCASSIST_QUERY_CACHE="false",
                       DOCASSIST_GEN_TEMPERATURE=str(temperature))
     get_settings.cache_clear()
+
+
+def pct(values: list[float], p: float) -> float:
+    """Nearest-rank percentile."""
+    v = sorted(values)
+    if not v:
+        return 0.0
+    k = max(0, min(len(v) - 1, int(round(p / 100 * len(v) + 0.5)) - 1))
+    return round(v[k], 2)
+
+
+def pct_interval(values: list[float], p: float, resamples: int = 2000, seed: int = 7) -> list[float]:
+    """95% bootstrap interval of a percentile: a p95 measured on a sample is itself uncertain, the more so the
+    fewer values (with 50 questions, p95 rests on the 3 slowest)."""
+    import random
+
+    if len(values) < 2:
+        return [pct(values, p), pct(values, p)]
+    rng = random.Random(seed)
+    est = sorted(pct(rng.choices(values, k=len(values)), p) for _ in range(resamples))
+    return [est[int(0.025 * resamples)], est[int(0.975 * resamples) - 1]]
+
+
+def describe(values: list[float]) -> dict:
+    return {"n": len(values), "mean": round(statistics.fmean(values), 2) if values else 0.0,
+            "p50": pct(values, 50), "p95": pct(values, 95), "p95_ci95": pct_interval(values, 95),
+            "p99": pct(values, 99), "max": round(max(values), 2) if values else 0.0}
 
 
 # ----------------------------------------------------------------------------- sweep
@@ -98,4 +127,126 @@ def run_stability(runs: int, temperature: float, log: Callable[[str], None] = pr
                                                                            for r in reps],
            "metrics": per_metric, "flipped_questions": flipped, "questions_with_different_answer_text": answers_differ}
     (_out_dir() / f"stability-t{temperature}.json").write_text(json.dumps(out, indent=1))
+    return out
+
+
+# ----------------------------------------------------------------------------- bench
+def run_bench(n: int, warmup: int = 5, log: Callable[[str], None] = print) -> dict:
+    """Answer `n` generated questions one at a time with caches off; record per-stage latency and tokens."""
+    _no_cache(0.0)
+    from docassist.answer.rag import answer_question
+    from docassist.data.generate import bench_questions
+
+    qs = bench_questions(n + warmup)
+    for q in qs[:warmup]:  # load models into memory; not measured
+        answer_question(q["user"], q["question"])
+    rows = []
+    t_start = time.time()
+    for i, q in enumerate(qs[warmup:], start=1):
+        a = answer_question(q["user"], q["question"])
+        d = a.debug
+        t = d.get("timings_ms", {})
+        u = d.get("usage") or {}
+        # time to first token: everything before the model starts writing (search, queue/load, prefill). The API
+        # returns whole answers; with streaming this is when the user would see the first word.
+        ttft = d["total_ms"] - u.get("decode_ms", 0.0) if u else d["total_ms"]
+        rows.append({"id": q["id"], "type": q["type"], "refused": a.refused, "total": d["total_ms"], "ttft": ttft,
+                     "search": d.get("search_ms", 0.0), "generate": d.get("generate_ms", 0.0),
+                     **{f"s_{k}": v for k, v in t.items()},
+                     "llm_prompt_ms": u.get("prompt_ms", 0.0), "llm_decode_ms": u.get("decode_ms", 0.0),
+                     "llm_load_ms": u.get("load_ms", 0.0), "prompt_tokens": u.get("prompt_tokens", 0),
+                     "completion_tokens": u.get("completion_tokens", 0), "llm_called": bool(u)})
+        if i % 100 == 0:
+            log(f"  {i}/{n} questions, p95 so far {pct([r['total'] for r in rows], 95):.0f} ms")
+    wall = time.time() - t_start
+    stages = ["total", "ttft", "search", "s_principals", "s_embed", "s_connect", "s_vector_sql", "s_keyword_sql", "s_fuse",
+              "generate", "llm_prompt_ms", "llm_decode_ms"]
+    llm_rows = [r for r in rows if r["llm_called"]]
+    out = {
+        "study": "bench", "questions": n, "wall_seconds": round(wall, 1),
+        "throughput_qps": round(n / wall, 3),
+        "config": {k: getattr(get_settings(), k) for k in ("gen_model", "embed_model", "top_k", "chunk_size",
+                                                           "chunk_overlap", "hybrid", "candidate_k")},
+        "mix": {t: sum(1 for r in rows if r["type"] == t) for t in sorted({r["type"] for r in rows})},
+        "llm_calls": len(llm_rows),
+        "stages_ms": {s: describe([r[s] for r in rows]) for s in stages},
+        "by_type_total_ms": {t: describe([r["total"] for r in rows if r["type"] == t])
+                             for t in sorted({r["type"] for r in rows})},
+        "tokens": {"prompt_total": sum(r["prompt_tokens"] for r in rows),
+                   "completion_total": sum(r["completion_tokens"] for r in rows),
+                   "prompt_per_call": describe([r["prompt_tokens"] for r in llm_rows]),
+                   "completion_per_call": describe([r["completion_tokens"] for r in llm_rows])},
+        "share_of_time": {s: round(sum(r[s] for r in rows) / sum(r["total"] for r in rows), 4)
+                          for s in ["search", "generate", "s_embed", "s_vector_sql", "s_keyword_sql"]},
+        "rows": rows,
+    }
+    (_out_dir() / "bench.json").write_text(json.dumps(out, indent=1))
+    return out
+
+
+# ----------------------------------------------------------------------------- load
+def run_load(rates: list[float], per_rate: int, seed: int = 11, log: Callable[[str], None] = print) -> dict:
+    """Open-loop load test. For each rate, `per_rate` questions arrive at Poisson-distributed times (exponential
+    gaps, fixed seed), whether or not earlier ones have finished, as real users would. Latency is measured from
+    each question's scheduled arrival, so time spent queueing counts. Caches off, as in the benchmark."""
+    import random
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    _no_cache(0.0)
+    from docassist.answer.rag import answer_question
+    from docassist.data.generate import bench_questions
+
+    pool_qs = bench_questions(per_rate * len(rates) + 5, seed=seed)
+    for q in pool_qs[:5]:  # warm-up, not measured
+        answer_question(q["user"], q["question"])
+    qs = pool_qs[5:]
+    out_rates = []
+    for ri, rate in enumerate(rates):
+        rng = random.Random(seed * 1000 + ri)
+        batch = qs[ri * per_rate:(ri + 1) * per_rate]
+        rows: list[dict] = []
+        lock = threading.Lock()
+
+        def one(q: dict, t_arrive: float, rows: list[dict] = rows, lock: threading.Lock = lock) -> None:
+            err = None
+            try:
+                a = answer_question(q["user"], q["question"])
+                u = a.debug.get("usage") or {}
+                decode = u.get("decode_ms", 0.0)
+            except Exception as e:  # recorded, not raised: an overloaded service returns errors too
+                err, decode = repr(e), 0.0
+            done = time.perf_counter()
+            total = (done - t_arrive) * 1000
+            with lock:
+                rows.append({"id": q["id"], "type": q["type"], "latency": round(total, 2),
+                             "ttft": round(total - decode, 2), "error": err, "done": done})
+
+        t0 = time.perf_counter()
+        arrivals, t = [], 0.0
+        for _ in batch:
+            t += rng.expovariate(rate)
+            arrivals.append(t)
+        with ThreadPoolExecutor(max_workers=min(64, per_rate)) as ex:
+            for q, at in zip(batch, arrivals, strict=True):
+                delay = t0 + at - time.perf_counter()
+                if delay > 0:
+                    time.sleep(delay)
+                ex.submit(one, q, t0 + at)
+        span = max(r["done"] for r in rows) - t0
+        ok = [r for r in rows if not r["error"]]
+        res = {"offered_qps": rate, "questions": len(rows), "errors": len(rows) - len(ok),
+               "offered_window_s": round(arrivals[-1], 1), "completed_in_s": round(span, 1),
+               "achieved_qps": round(len(ok) / span, 3),
+               "latency_ms": describe([r["latency"] for r in ok]), "ttft_ms": describe([r["ttft"] for r in ok])}
+        out_rates.append(res)
+        lm = res["latency_ms"]
+        log(f"  {rate} q/s offered: achieved {res['achieved_qps']} q/s, p50 {lm['p50']:.0f} ms, "
+            f"p95 {lm['p95']:.0f} ms {lm['p95_ci95']}, errors {res['errors']}")
+        time.sleep(5)  # let the model server drain between rates
+    out = {"study": "load", "arrivals": "poisson (open loop)", "seed": seed, "per_rate": per_rate,
+           "config": {k: getattr(get_settings(), k) for k in ("gen_model", "embed_model", "top_k", "chunk_size",
+                                                              "chunk_overlap", "hybrid", "pool_max")},
+           "rates": out_rates}
+    (_out_dir() / "load.json").write_text(json.dumps(out, indent=1))
     return out

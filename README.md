@@ -99,11 +99,12 @@ uv run docassist agent -u dave "Which 3 projects have the largest budget?"
 ### Tests
 
 ```bash
-uv run pytest -q          # 97 tests, ~30 s. Needs Postgres; uses a separate docassist_test database
+uv run pytest -q          # 126 tests, ~70 s. Needs Postgres; uses a separate docassist_test database
 ```
 
 The tests use a deterministic hashing embedder and scripted LLMs, so they need no model server. The 6 UI smoke tests
-run only when the API is up; otherwise they are skipped (91 run).
+run only when the API is up, and the 3 PgBouncer tests only when PgBouncer is up
+(`docker compose --profile pgbouncer up -d pgbouncer`); otherwise they are skipped. CI starts PgBouncer.
 
 ## The UI
 
@@ -163,6 +164,13 @@ How the system got to 64/64 is recorded in the eval history, and the steps are w
 - All of these are covered by 62 deterministic guardrail tests (scripted LLM), plus database-level tests showing the
   agent role cannot write even if the guard were bypassed.
 
+## Follow-up review questions
+
+Answers to the reviewers' second round of questions, each backed by code, tests and measurements:
+[docs/review/](docs/review/README.md). They cover change detection when mtime lies, the chunk-size study, user
+identity on pooled connections (tested through PgBouncer), run-to-run noise in the gate, and p95 latency, load and
+cost over 1,000 questions.
+
 ## Repository layout
 
 ```
@@ -180,7 +188,7 @@ docassist/
   cli.py                 `docassist` command
 ui/                      Streamlit app (5 pages)
 eval/                    questions.jsonl, thresholds.yaml, baseline.json, results/
-tests/                   97 tests
+tests/                   126 tests
 docs/gate-failure.md     the failing gate run, explained
 ```
 

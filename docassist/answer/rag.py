@@ -100,27 +100,36 @@ def extractive_answer(question: str, hits: list[Hit]) -> str:
 
 
 def answer_question(user_id: str, question: str, llm: ChatLLM | None = None, answerer: str | None = None,
-                    top_k: int | None = None, hybrid: bool | None = None) -> Answer:
+                    top_k: int | None = None, hybrid: bool | None = None, explain: bool = False) -> Answer:
+    ans = _answer(user_id, question, llm, answerer, top_k, hybrid, explain, time.perf_counter())
+    ans.debug["total_ms"] = round((time.perf_counter() - ans.debug.pop("_t0")) * 1000, 2)
+    return ans
+
+
+def _answer(user_id: str, question: str, llm: ChatLLM | None, answerer: str | None, top_k: int | None,
+            hybrid: bool | None, explain: bool, t0: float) -> Answer:
     s = get_settings()
     answerer = answerer or s.answerer
-    t0 = time.time()
-    res = search(user_id, question, top_k=top_k, hybrid=hybrid)
+    res = search(user_id, question, top_k=top_k, hybrid=hybrid, explain=explain)
     hits = res.hits
     retrieved = [{"n": i, "chunk_id": h.chunk_id, "doc_id": h.doc_id, "title": h.title, "score": h.score,
                   "vector_rank": h.vector_rank, "keyword_rank": h.keyword_rank, "snippet": h.text[:400]}
                  for i, h in enumerate(hits, start=1)]
-    debug = dict(res.debug, answerer=answerer, principals=res.principals)
+    debug = dict(res.debug, answerer=answerer, principals=res.principals, _t0=t0)
+    debug["search_ms"] = res.debug["total_ms"]
     if not hits:
         return Answer(question, REFUSAL, True, [], retrieved, dict(debug, reason="no permitted documents matched"))
 
-    t1 = time.time()
+    t1 = time.perf_counter()
     if answerer == "extractive":
         raw = extractive_answer(question, hits)
     else:
         llm = llm or get_llm()
-        raw = llm.chat(build_prompt(question, hits), max_tokens=200)["content"].strip()
+        resp = llm.chat(build_prompt(question, hits), max_tokens=200)
+        raw = resp["content"].strip()
         debug["model"] = llm.model
-    debug["generate_ms"] = round((time.time() - t1) * 1000, 1)
+        debug["usage"] = resp.get("usage")
+    debug["generate_ms"] = round((time.perf_counter() - t1) * 1000, 2)
     debug["raw_answer"] = raw
 
     if not raw or REFUSAL.lower().rstrip(".") in raw.lower():
@@ -150,5 +159,4 @@ def answer_question(user_id: str, question: str, llm: ChatLLM | None = None, ans
     citations = [{"n": n, "chunk_id": hits[n - 1].chunk_id, "doc_id": hits[n - 1].doc_id,
                   "title": hits[n - 1].title, "snippet": hits[n - 1].text[:400], "text": hits[n - 1].text}
                  for n in valid]
-    debug["total_ms"] = round((time.time() - t0) * 1000, 1)
     return Answer(question, text, False, citations, retrieved, debug)

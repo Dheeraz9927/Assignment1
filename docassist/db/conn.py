@@ -121,6 +121,12 @@ def scoped_conn(url: str, settings: dict[str, str], vector: bool = True,
             conn.rollback()
 
 
+def directory_conn():
+    """Pooled, read-only app_reader transaction with no identity set: for the principals lookup that comes before
+    any identity exists. app_reader can read the principals table (no RLS on it), and nothing else unscoped."""
+    return scoped_conn(get_settings().reader_url, {})
+
+
 def reader_conn(principals: list[str]):
     """Query-time connection as app_reader. RLS hides every chunk whose ACL does not intersect `principals`."""
     s = get_settings()

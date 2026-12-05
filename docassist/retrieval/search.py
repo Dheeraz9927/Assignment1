@@ -84,24 +84,29 @@ def _rows(cur, sql: str, params: dict) -> list[Hit]:
 
 
 def search(user_id: str, query: str, top_k: int | None = None, hybrid: bool | None = None,
-           apply_acl: bool = True) -> SearchResult:
+           apply_acl: bool = True, explain: bool = False) -> SearchResult:
     """Search as `user_id`. `apply_acl=False` exists only so tests/the leakage demo can prove what RLS blocks;
-    even then the RLS policy still applies because the query runs as app_reader."""
+    even then the RLS policy still applies because the query runs as app_reader.
+    `explain=True` also counts how many nearby chunks the ACL withheld (an extra query; UI only)."""
     s = get_settings()
     top_k = top_k or s.top_k
     hybrid = s.hybrid if hybrid is None else hybrid
-    t0 = time.time()
+    t0 = time.perf_counter()
     principals = principals_for(user_id)
+    t_acl = time.perf_counter()
     qvec = np.asarray(get_embedder().embed([query], "query")[0], dtype=np.float32)
-    t_embed = time.time() - t0
+    t_embed = time.perf_counter()
     ids = " ".join(sorted(identifier_tokens(query)))
     params = {"qvec": qvec, "qtext": query, "ids": ids, "k": s.candidate_k, "principals": principals}
     vsql, fsql = VECTOR_SQL, FTS_SQL
     if not apply_acl:
         vsql, fsql = vsql.replace(ACL_PREDICATE, "TRUE"), fsql.replace(ACL_PREDICATE, "TRUE")
     with reader_conn(principals) as conn, conn.cursor() as cur:
+        t_conn = time.perf_counter()
         vec_hits = _rows(cur, vsql, params)
+        t_vec = time.perf_counter()
         kw_hits = _rows(cur, fsql, params) if hybrid else []
+        t_kw = time.perf_counter()
 
     fused: dict[str, Hit] = {}
     scores: dict[str, float] = {}
@@ -118,12 +123,21 @@ def search(user_id: str, query: str, top_k: int | None = None, hybrid: bool | No
     ranked = sorted(fused.values(), key=lambda h: scores[h.chunk_id], reverse=True)[:top_k]
     for h in ranked:
         h.score = round(scores[h.chunk_id], 5)
-    return SearchResult(ranked, principals, {
+    t_end = time.perf_counter()
+
+    def ms(a: float, b: float) -> float:
+        return round((b - a) * 1000, 2)
+
+    debug = {
         "vector_candidates": len(vec_hits), "keyword_candidates": len(kw_hits),
         "identifier_matches": len(id_hits), "identifiers": ids, "hybrid": hybrid,
-        "embed_ms": round(t_embed * 1000, 1), "total_ms": round((time.time() - t0) * 1000, 1),
-        "hidden_by_acl": hidden_count(principals, vec_hits, qvec) if s.candidate_k else 0,
-    })
+        "timings_ms": {"principals": ms(t0, t_acl), "embed": ms(t_acl, t_embed), "connect": ms(t_embed, t_conn),
+                       "vector_sql": ms(t_conn, t_vec), "keyword_sql": ms(t_vec, t_kw), "fuse": ms(t_kw, t_end)},
+        "embed_ms": ms(t_acl, t_embed), "total_ms": ms(t0, t_end),
+    }
+    if explain:
+        debug["hidden_by_acl"] = hidden_count(principals, vec_hits, qvec)
+    return SearchResult(ranked, principals, debug)
 
 
 def hidden_count(principals: list[str], visible: list[Hit], qvec: np.ndarray) -> int:

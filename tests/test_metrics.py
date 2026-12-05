@@ -148,3 +148,20 @@ def test_recheck_never_reasks_passes_or_leaks_and_keeps_a_leak_from_a_reask(env)
     assert confirm_failure(_r(False, leak=True), never, 2)["leak"]
     worse = confirm_failure(_r(False), _asker([_r(True), _r(False, leak=True)]), 2)
     assert worse["leak"] and not worse["passed"]
+
+
+# ----------------------------------------------------------------------------- latency percentiles
+def test_p95_interval_contains_the_estimate_and_narrows_with_more_samples():
+    import random
+
+    from docassist.evaluation.studies import describe, pct, pct_interval
+
+    rng = random.Random(3)
+    small = [rng.lognormvariate(6.4, 0.25) for _ in range(50)]
+    large = [rng.lognormvariate(6.4, 0.25) for _ in range(1000)]
+    lo_s, hi_s = pct_interval(small, 95)
+    lo_l, hi_l = pct_interval(large, 95)
+    assert lo_s <= pct(small, 95) <= hi_s and lo_l <= pct(large, 95) <= hi_l
+    assert hi_l - lo_l < hi_s - lo_s  # 1,000 questions pin p95 down far better than 50
+    assert describe(large)["p95_ci95"] == [lo_l, hi_l]
+    assert pct([5.0], 95) == 5.0 and pct_interval([5.0], 95) == [5.0, 5.0]

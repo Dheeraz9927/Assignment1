@@ -100,7 +100,7 @@ class AskIn(BaseModel):
 def ask(body: AskIn, x_user: str | None = Header(default=None)) -> dict:
     try:
         return answer_question(_user(x_user), body.question, answerer=body.answerer, top_k=body.top_k,
-                               hybrid=body.hybrid).to_dict()
+                               hybrid=body.hybrid, explain=True).to_dict()
     except UnknownUser as e:
         raise HTTPException(403, f"unknown user {e}") from e
     except LLMError as e:

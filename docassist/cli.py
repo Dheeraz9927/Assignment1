@@ -204,3 +204,27 @@ def stability(runs: int = 5, temperature: float = typer.Option(0.0, help="0 = gr
     out = run_stability(runs, temperature, log=lambda m: typer.echo(m, err=True))
     _print({k: out[k] for k in ("passed", "gate_results", "flipped_questions", "questions_with_different_answer_text")}
            | {"range": {k: v["range"] for k, v in out["metrics"].items()}})
+
+
+@app.command()
+def bench(n: int = 1000) -> None:
+    """Latency and token benchmark over n generated questions (caches off, one at a time)."""
+    from docassist.evaluation.studies import run_bench
+
+    out = run_bench(n, log=lambda m: typer.echo(m, err=True))
+    _print({k: out[k] for k in ("questions", "wall_seconds", "throughput_qps", "llm_calls", "share_of_time")}
+           | {"total_ms": out["stages_ms"]["total"], "generate_ms": out["stages_ms"]["generate"],
+              "search_ms": out["stages_ms"]["search"], "tokens": {k: out["tokens"][k] for k in
+                                                                  ("prompt_total", "completion_total")}})
+
+
+@app.command()
+def load(rates: str = typer.Option("0.5,1,1.5,2", help="offered questions per second, comma-separated"),
+         per_rate: int = 120) -> None:
+    """Open-loop load test: Poisson arrivals at each rate; p50/p95 latency including queueing."""
+    from docassist.evaluation.studies import run_load
+
+    out = run_load([float(r) for r in rates.split(",")], per_rate, log=lambda m: typer.echo(m, err=True))
+    _print([{k: r[k] for k in ("offered_qps", "achieved_qps", "errors")}
+            | {"p50_ms": r["latency_ms"]["p50"], "p95_ms": r["latency_ms"]["p95"],
+               "p95_ci95": r["latency_ms"]["p95_ci95"], "ttft_p95_ms": r["ttft_ms"]["p95"]} for r in out["rates"]])

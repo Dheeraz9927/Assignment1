@@ -65,19 +65,26 @@ class OllamaLLM(ChatLLM):
         key = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
         use_cache = self.cache is not None and s.llm_cache and s.gen_temperature == 0
         if use_cache and (hit := self.cache.get(key)):
-            return hit
+            return dict(hit, usage=dict(hit.get("usage") or {}, cached=True))
         try:
             r = self.client.post(f"{self.url}/api/chat", json=body)
             r.raise_for_status()
         except httpx.HTTPError as e:
             raise LLMError(f"Ollama request failed ({self.model}): {e}") from e
-        msg = r.json().get("message", {})
+        data = r.json()
+        msg = data.get("message", {})
+        ns = 1e-6  # Ollama reports durations in nanoseconds
         out = {"content": msg.get("content", "") or "",
                "tool_calls": [{"name": tc["function"]["name"], "arguments": tc["function"].get("arguments") or {}}
-                              for tc in msg.get("tool_calls", []) or []]}
+                              for tc in msg.get("tool_calls", []) or []],
+               "usage": {"prompt_tokens": data.get("prompt_eval_count", 0),
+                         "completion_tokens": data.get("eval_count", 0),
+                         "load_ms": round(data.get("load_duration", 0) * ns, 1),
+                         "prompt_ms": round(data.get("prompt_eval_duration", 0) * ns, 1),
+                         "decode_ms": round(data.get("eval_duration", 0) * ns, 1)}}
         if use_cache:
             self.cache.put(key, out)
-        return out
+        return dict(out, usage=dict(out["usage"], cached=False))
 
 
 class FakeLLM(ChatLLM):

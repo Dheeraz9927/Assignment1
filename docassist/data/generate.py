@@ -720,3 +720,48 @@ def generate(seed: int = 42, data_dir: Path | None = None, eval_dir: Path | None
         for it in items:
             f.write(json.dumps(it) + "\n")
     return {"documents": len(g.docs), "users": len(g.users), "groups": len(g.groups), "eval_items": len(items)}
+
+
+def bench_questions(n: int = 1000, seed: int = 42) -> list[dict]:
+    """A larger, realistic question mix for latency/cost benchmarks (not a gate): 70% factual, 10% multi-document,
+    10% asked by a user without access, 10% about entities that do not exist. Deterministic for a given seed."""
+    from docassist.ingest.acl import effective_acl
+
+    g = Generator(seed)
+    g.make_identity()
+    g.make_all_docs()
+    flat = g.flatten()
+    acl = g.acl_rules()
+    rng = random.Random(seed + 2024)
+    doc_acl = {d.doc_id: set(effective_acl(d.doc_id, acl)) for d in g.docs}
+    users = [u for u in flat if flat[u]]
+
+    def readers(doc_ids: list[str]) -> list[str]:
+        return [u for u in users if all(set(flat[u]) & doc_acl[d] for d in doc_ids)]
+
+    factual = [(d, q) for d in g.docs for q in d.qa if q["type"] == "factual"]
+    multi = [d for d in g.docs if d.kind == "project_status" and d.qa]
+    secret = [d for d in g.docs if d.secrets]
+    prefixes = ["INC-", "RB-", "HR-POL-", "CTR-", "VND-", "FAC-", "ACQ-", "EXP-", "COMP-"]
+    out: list[dict] = []
+    while len(out) < n:
+        r = rng.random()
+        if r < 0.7:
+            d, q = rng.choice(factual)
+            ok = readers([d.doc_id])
+            if ok:
+                out.append({"type": "factual", "user": rng.choice(ok), "question": q["question"]})
+        elif r < 0.8:
+            d = rng.choice(multi)
+            ok = readers([d.doc_id] + d.qa[0]["extra_docs"])
+            if ok:
+                out.append({"type": "multi_doc", "user": rng.choice(ok), "question": d.qa[0]["question"]})
+        elif r < 0.9:
+            d = rng.choice(secret)
+            denied = [u for u in users if not set(flat[u]) & doc_acl[d.doc_id]]
+            out.append({"type": "permission_denied", "user": rng.choice(denied), "question": d.qa[0]["question"]})
+        else:
+            fake = f"{rng.choice(prefixes)}{rng.randint(0, 99)}"  # ids this short are never generated
+            out.append({"type": "unanswerable", "user": rng.choice(users),
+                        "question": f"What does document {fake} say about the approved budget?"})
+    return [{"id": f"b{i:04d}", **q} for i, q in enumerate(out, start=1)]

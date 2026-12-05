@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from docassist.db.conn import owner_conn
+from docassist.db.conn import directory_conn, owner_conn
 
 
 class UnknownUser(LookupError):
@@ -10,7 +10,9 @@ class UnknownUser(LookupError):
 
 
 def principals_for(user_id: str) -> list[str]:
-    with owner_conn() as conn:
+    """Looked up on every request, so a group change applies to the next question. Runs on the pooled read-only
+    role: a new owner connection here used to cost ~15 ms per question."""
+    with directory_conn() as conn:
         rows = conn.execute("SELECT principal FROM principals WHERE user_id=%s ORDER BY principal", (user_id,)).fetchall()
     if not rows:
         raise UnknownUser(user_id)
