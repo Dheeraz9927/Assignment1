@@ -1,0 +1,170 @@
+{
+ "study": "stability",
+ "runs": 5,
+ "temperature": 0.0,
+ "run_ids": [
+  "20261203-145433-b569",
+  "20261203-145519-76ac",
+  "20261203-145544-628f",
+  "20261203-145608-8af0",
+  "20261203-145633-999b"
+ ],
+ "gate_results": [
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "passed": [
+  64,
+  64,
+  64,
+  64,
+  64
+ ],
+ "metrics": {
+  "recall_at_5": {
+   "values": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "mean": 1.0,
+   "sd": 0.0,
+   "min": 1.0,
+   "max": 1.0,
+   "range": 0.0
+  },
+  "mrr": {
+   "values": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "mean": 1.0,
+   "sd": 0.0,
+   "min": 1.0,
+   "max": 1.0,
+   "range": 0.0
+  },
+  "ndcg_at_5": {
+   "values": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "mean": 1.0,
+   "sd": 0.0,
+   "min": 1.0,
+   "max": 1.0,
+   "range": 0.0
+  },
+  "answer_correctness": {
+   "values": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "mean": 1.0,
+   "sd": 0.0,
+   "min": 1.0,
+   "max": 1.0,
+   "range": 0.0
+  },
+  "citation_precision": {
+   "values": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "mean": 1.0,
+   "sd": 0.0,
+   "min": 1.0,
+   "max": 1.0,
+   "range": 0.0
+  },
+  "citation_recall": {
+   "values": [
+    0.8958,
+    0.8958,
+    0.8958,
+    0.8958,
+    0.8958
+   ],
+   "mean": 0.8958,
+   "sd": 0.0,
+   "min": 0.8958,
+   "max": 0.8958,
+   "range": 0.0
+  },
+  "groundedness": {
+   "values": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "mean": 1.0,
+   "sd": 0.0,
+   "min": 1.0,
+   "max": 1.0,
+   "range": 0.0
+  },
+  "refusal_accuracy": {
+   "values": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "mean": 1.0,
+   "sd": 0.0,
+   "min": 1.0,
+   "max": 1.0,
+   "range": 0.0
+  },
+  "false_refusal_rate": {
+   "values": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mean": 0.0,
+   "sd": 0.0,
+   "min": 0.0,
+   "max": 0.0,
+   "range": 0.0
+  },
+  "leakage_count": {
+   "values": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "mean": 0.0,
+   "sd": 0.0,
+   "min": 0,
+   "max": 0,
+   "range": 0
+  }
+ },
+ "flipped_questions": {},
+ "questions_with_different_answer_text": 2
+}

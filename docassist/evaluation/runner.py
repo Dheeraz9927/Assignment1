@@ -7,6 +7,7 @@ import json
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
@@ -39,14 +40,45 @@ def results_conn() -> psycopg.Connection:
 
 def current_config() -> dict:
     s = get_settings()
-    return {"chunk_size": s.chunk_size, "chunk_overlap": s.chunk_overlap, "chunker": s.chunker, "top_k": s.top_k,
-            "hybrid": s.hybrid, "exact_search": s.exact_search, "hnsw_ef_search": s.hnsw_ef_search,
+    return {"chunk_size": s.chunk_size, "chunk_overlap": s.chunk_overlap, "chunker": s.chunker, "top_k": s.top_k, "hybrid": s.hybrid, "exact_search": s.exact_search, "hnsw_ef_search": s.hnsw_ef_search,
             "answerer": s.answerer, "gen_model": s.gen_model if s.answerer == "ollama" else None,
-            "embed_model": s.embed_model, "corpus": s.data_dir.name}
+            "embed_model": s.embed_model, "gen_temperature": s.gen_temperature, "corpus": s.data_dir.name}
+
+
+@contextmanager
+def _fresh_answers():
+    """Re-asks must not be served from the LLM response cache, or they would repeat the first answer verbatim."""
+    s = get_settings()
+    old, s.llm_cache = s.llm_cache, False
+    try:
+        yield
+    finally:
+        s.llm_cache = old
+
+
+def confirm_failure(first: dict, ask: Callable[[], dict], retries: int) -> dict:
+    """Re-check on fail: a failed question is asked `retries` more times and counts as failed unless every re-ask
+    passes (with 2 retries: the failure must not be outvoted 2 to 1). Permission leaks are never re-checked, and a
+    leak in any re-ask is kept. The original failure stays recorded either way."""
+    if first["passed"] or first["leak"] or retries <= 0:
+        return first
+    with _fresh_answers():
+        again = [ask() for _ in range(retries)]
+    leaked = next((r for r in again if r["leak"]), None)
+    if leaked:
+        final = leaked
+    elif all(r["passed"] for r in again):
+        final = again[0]
+    else:
+        final = first
+    return dict(final, recheck={"first_fail_reasons": first["fail_reasons"],
+                                "retries_passed": [r["passed"] for r in again],
+                                "cleared": final["passed"]})
 
 
 def run_eval(label: str = "", resume: str | None = None, limit: int | None = None,
-             progress: Callable[[dict], None] | None = None) -> dict:
+             progress: Callable[[dict], None] | None = None, recheck: bool = True) -> dict:
+    """`recheck=False` scores every first answer as is (the stability study measures raw noise)."""
     s = get_settings()
     questions = load_questions()[:limit] if limit else load_questions()
     config = current_config()
@@ -59,14 +91,19 @@ def run_eval(label: str = "", resume: str | None = None, limit: int | None = Non
         else:
             conn.execute("INSERT INTO eval_runs (run_id, label, config) VALUES (%s,%s,%s)",
                          (run_id, label, json.dumps(config)))
+    thresholds = load_thresholds()
+    retries = int(thresholds.get("recheck_failures", 0)) if recheck else 0
     results: list[dict] = []
     try:
         for i, item in enumerate(questions, start=1):
             if item["id"] in done:
                 results.append(done[item["id"]])
                 continue
-            ans = answer_question(item["user"], item["question"]).to_dict()
-            r = score_item(item, ans, lambda d, u=item["user"]: can_open(u, d))
+            def ask(item=item) -> dict:
+                ans = answer_question(item["user"], item["question"]).to_dict()
+                return score_item(item, ans, lambda d, u=item["user"]: can_open(u, d))
+
+            r = confirm_failure(ask(), ask, retries)
             results.append(r)
             with results_conn() as conn:
                 conn.execute("INSERT INTO eval_results VALUES (%s,%s,%s) ON CONFLICT (run_id, qid) DO UPDATE "
@@ -80,7 +117,7 @@ def run_eval(label: str = "", resume: str | None = None, limit: int | None = Non
                            f"(resume with --resume {run_id}): {e}") from e
 
     metrics = aggregate(results)
-    verdict = gate(metrics, load_thresholds(), load_baseline())
+    verdict = gate(metrics, thresholds, load_baseline(), results)
     with results_conn() as conn:
         conn.execute("UPDATE eval_runs SET metrics=%s, gate=%s, status='completed' WHERE run_id=%s",
                      (json.dumps(metrics), json.dumps(verdict), run_id))

@@ -55,12 +55,16 @@ class OllamaLLM(ChatLLM):
         self.client = httpx.Client(timeout=s.llm_timeout_s)
 
     def chat(self, messages: list[dict], tools: list[dict] | None = None, max_tokens: int = 300) -> dict:
-        body = {"model": self.model, "messages": messages, "stream": False,
-                "options": {"temperature": 0, "seed": 7, "num_predict": max_tokens, "num_ctx": 4096}}
+        s = get_settings()
+        opts = {"temperature": s.gen_temperature or 0, "num_predict": max_tokens, "num_ctx": 4096}
+        if s.gen_temperature == 0:
+            opts["seed"] = 7  # greedy + fixed seed: repeatable on the same hardware
+        body = {"model": self.model, "messages": messages, "stream": False, "options": opts}
         if tools:
             body["tools"] = tools
         key = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
-        if self.cache and (hit := self.cache.get(key)):
+        use_cache = self.cache is not None and s.llm_cache and s.gen_temperature == 0
+        if use_cache and (hit := self.cache.get(key)):
             return hit
         try:
             r = self.client.post(f"{self.url}/api/chat", json=body)
@@ -71,7 +75,7 @@ class OllamaLLM(ChatLLM):
         out = {"content": msg.get("content", "") or "",
                "tool_calls": [{"name": tc["function"]["name"], "arguments": tc["function"].get("arguments") or {}}
                               for tc in msg.get("tool_calls", []) or []]}
-        if self.cache:
+        if use_cache:
             self.cache.put(key, out)
         return out
 

@@ -127,6 +127,7 @@ def eval_cmd(
             f.write(md + "\n")
     if update_baseline:
         keep = {k: v for k, v in rep["metrics"].items() if not isinstance(v, dict)}
+        keep["questions"] = {r["qid"]: bool(r["passed"]) for r in rep["results"]}  # for the paired check
         (get_settings().eval_dir / "baseline.json").write_text(json.dumps(keep, indent=1) + "\n")
         typer.echo("baseline updated", err=True)
     if gate and not rep["gate"]["passed"]:
@@ -138,12 +139,30 @@ def render_summary(rep: dict) -> str:
     g = rep["gate"]
     lines = [f"## Eval run `{rep['run_id']}` - gate {'PASSED' if g['passed'] else 'FAILED'}", "",
              f"config: `{json.dumps(rep['config'])}`", "",
-             "| check | kind | value | threshold | baseline | result |", "|---|---|---|---|---|---|"]
+             "| check | kind | value | 95% interval | threshold | baseline | result |",
+             "|---|---|---|---|---|---|---|"]
+    ci = rep["metrics"].get("ci95") or {}
     for c in g["checks"]:
-        lines.append(f"| {c['metric']} | {c['kind']} | {c['value']} | {c['threshold']} | {c.get('baseline', '')} | "
-                     f"{'pass' if c['passed'] else '**FAIL**'} |")
+        iv = ci.get(c["metric"]) if c["kind"] != "paired" else None
+        band = f"{iv['low']:.2f}-{iv['high']:.2f} (n={iv['n']})" if iv else ""
+        lines.append(f"| {c['metric']} | {c['kind']} | {c['value']} | {band} | {c['threshold']} | "
+                     f"{c.get('baseline', '')} | {'pass' if c['passed'] else '**FAIL**'} |")
     failed = [r for r in rep["results"] if not r["passed"]]
     lines += ["", f"{len(rep['results']) - len(failed)}/{len(rep['results'])} questions passed.", ""]
+    lines += ["The 95% interval is sampling uncertainty: which questions happen to be in a 64-question set. "
+              "Identical runs of one build do not move (docs/review/04-gate-noise.md).", ""]
+    pr = g.get("paired")
+    if pr:
+        def listed(qids: list[str]) -> str:
+            return f"{len(qids)} ({', '.join(qids)})" if qids else "0"
+
+        lines += [f"Compared with the baseline run, question by question ({pr['compared']} questions): "
+                  f"newly failing {listed(pr['newly_failing'])}, newly passing {listed(pr['newly_passing'])}, "
+                  f"sign-test p = {pr['p_value']}.", ""]
+    m = rep["metrics"]
+    if m.get("rechecked"):
+        lines += [f"Re-check on fail: {m['rechecked']} failed question(s) re-asked; "
+                  f"{m['cleared_on_recheck']} cleared (passed every re-ask).", ""]
     if failed:
         lines += ["| qid | type | user | reasons |", "|---|---|---|---|"]
         lines += [f"| {r['qid']} | {r['type']} | {r['user']} | {'; '.join(r['fail_reasons'])} |" for r in failed[:30]]
@@ -175,3 +194,13 @@ def sweep(configs: str = typer.Option("60:10,120:25,300:50,500:100",
     out = run_sweep(pairs, modes.split(","), tag, log=lambda m: typer.echo(m, err=True))
     _print([{k: r[k] for k in ("chunk_size", "overlap", "chunker", "mode", "chunks", "recall_at_5", "mrr", "answer_correctness",
                                "passed")} for r in out["rows"]])
+
+
+@app.command()
+def stability(runs: int = 5, temperature: float = typer.Option(0.0, help="0 = greedy decoding (the default)")) -> None:
+    """Run the unchanged eval N times with caches off and report how much each metric moves."""
+    from docassist.evaluation.studies import run_stability
+
+    out = run_stability(runs, temperature, log=lambda m: typer.echo(m, err=True))
+    _print({k: out[k] for k in ("passed", "gate_results", "flipped_questions", "questions_with_different_answer_text")}
+           | {"range": {k: v["range"] for k, v in out["metrics"].items()}})

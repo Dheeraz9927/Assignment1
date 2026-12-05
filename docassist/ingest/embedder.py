@@ -55,7 +55,8 @@ class Embedder:
     def embed(self, texts: list[str], kind: str = "document") -> list[np.ndarray]:
         prefixed = [self.prefix(kind) + t for t in texts]
         keys = [hashlib.sha256(f"{self.model}|{t}".encode()).hexdigest() for t in prefixed]
-        found = self.cache.get_many(keys) if self.cache else {}
+        cache = self.cache if (kind != "query" or get_settings().query_cache) else None
+        found = cache.get_many(keys) if cache else {}
         missing = [i for i, k in enumerate(keys) if k not in found]
         if missing:
             vecs: list[np.ndarray] = []
@@ -64,8 +65,8 @@ class Embedder:
                 vecs.extend(self._embed(batch))
             self.calls += len(missing)
             new = {keys[i]: v for i, v in zip(missing, vecs, strict=True)}
-            if self.cache:
-                self.cache.put_many(new)
+            if cache:
+                cache.put_many(new)
             found.update(new)
         return [found[k] for k in keys]
 

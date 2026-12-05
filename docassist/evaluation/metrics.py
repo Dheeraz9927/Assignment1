@@ -116,10 +116,45 @@ def _mean(vals) -> float | None:
     return round(statistics.fmean(vals), 4) if vals else None
 
 
+def wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson interval for a proportion. Unlike mean +/- 1.96*SE it stays inside [0, 1] and does not collapse
+    to zero width at 0% or 100% (48 of 48 correct still means "at least ~93%", not "exactly 100%")."""
+    if n == 0:
+        return (0.0, 1.0)
+    p = successes / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return (round(max(0.0, centre - half), 4), round(min(1.0, centre + half), 4))
+
+
+def interval(values: list[float]) -> dict | None:
+    """Sampling uncertainty of a per-question mean: which questions happen to be in the set, not run-to-run noise.
+    Yes/no metrics get a Wilson interval; graded ones (MRR, nDCG, ...) mean +/- 1.96 standard errors."""
+    vals = [float(v) for v in values if v is not None]
+    if not vals:
+        return None
+    n, m = len(vals), statistics.fmean(vals)
+    if all(v in (0.0, 1.0) for v in vals):
+        lo, hi = wilson(int(sum(vals)), n)
+    else:
+        se = statistics.stdev(vals) / math.sqrt(n) if n > 1 else 0.0
+        lo, hi = round(max(0.0, m - 1.96 * se), 4), round(min(1.0, m + 1.96 * se), 4)
+    return {"n": n, "low": lo, "high": hi}
+
+
 def aggregate(results: list[dict]) -> dict:
     ans = [r for r in results if r["type"] in ANSWERABLE]
     ref = [r for r in results if r["type"] in MUST_REFUSE]
     lat = [r["latency_ms"] for r in results if r.get("latency_ms")]
+    per_question = {
+        "recall_at_5": [r["recall_at_5"] for r in ans], "mrr": [r["mrr"] for r in ans],
+        "ndcg_at_5": [r["ndcg_at_5"] for r in ans], "answer_correctness": [float(r["correct"]) for r in ans],
+        "citation_precision": [r["citation_precision"] for r in ans],
+        "citation_recall": [r["citation_recall"] for r in ans], "groundedness": [r["groundedness"] for r in ans],
+        "refusal_accuracy": [float(r["correct_refusal"]) for r in ref],
+        "false_refusal_rate": [float(r["false_refusal"]) for r in ans],
+        "pass_rate": [float(r["passed"]) for r in results],
+    }
     return {
         "n_questions": len(results),
         "recall_at_5": _mean(r["recall_at_5"] for r in ans),
@@ -137,11 +172,36 @@ def aggregate(results: list[dict]) -> dict:
         "by_type": {t: {"n": sum(1 for r in results if r["type"] == t),
                         "pass_rate": _mean(float(r["passed"]) for r in results if r["type"] == t)}
                     for t in sorted({r["type"] for r in results})},
+        "ci95": {k: interval(v) for k, v in per_question.items()},
+        "rechecked": sum(1 for r in results if r.get("recheck")),
+        "cleared_on_recheck": sum(1 for r in results if (r.get("recheck") or {}).get("cleared")),
     }
 
 
-def gate(metrics: dict, thresholds: dict, baseline: dict | None) -> dict:
-    """Release gate: absolute floors/ceilings plus a maximum regression against the accepted baseline."""
+def paired(results: list[dict], baseline_questions: dict[str, bool]) -> dict:
+    """Question-by-question comparison with the baseline run. Both runs ask the same questions, so the precise
+    signal is which questions changed outcome, not the difference between two averages: a change that fixes three
+    questions and breaks three others leaves the averages flat."""
+    now = {r["qid"]: bool(r["passed"]) for r in results}
+    common = sorted(set(now) & set(baseline_questions))
+    newly_failing = [q for q in common if baseline_questions[q] and not now[q]]
+    newly_passing = [q for q in common if not baseline_questions[q] and now[q]]
+    return {"compared": len(common), "newly_failing": newly_failing, "newly_passing": newly_passing,
+            "p_value": sign_test(len(newly_failing), len(newly_passing))}
+
+
+def sign_test(worse: int, better: int) -> float:
+    """One-sided exact sign test on the questions that changed outcome (McNemar's exact test): the chance of at
+    least `worse` regressions among the changed questions if changes were equally likely in either direction."""
+    n = worse + better
+    if n == 0:
+        return 1.0
+    return round(sum(math.comb(n, k) for k in range(worse, n + 1)) / 2 ** n, 4)
+
+
+def gate(metrics: dict, thresholds: dict, baseline: dict | None, results: list[dict] | None = None) -> dict:
+    """Release gate: absolute floors/ceilings, a maximum regression against the accepted baseline, and a
+    question-by-question check against the baseline run."""
     checks = []
     for name, floor in thresholds.get("floors", {}).items():
         v = metrics.get(name)
@@ -160,5 +220,14 @@ def gate(metrics: dict, thresholds: dict, baseline: dict | None) -> dict:
             checks.append({"metric": name, "kind": "regression", "threshold": round(b - max_drop, 4), "value": v,
                            "baseline": b, "delta": None if v is None else round(v - b, 4),
                            "passed": v is not None and v >= b - max_drop})
+    comparison = None
+    max_new = thresholds.get("max_newly_failing")
+    if baseline and baseline.get("questions") and results is not None:
+        comparison = paired(results, baseline["questions"])
+        if max_new is not None:
+            n_new = len(comparison["newly_failing"])
+            checks.append({"metric": "newly_failing_questions", "kind": "paired", "threshold": max_new,
+                           "value": n_new, "baseline": 0, "passed": n_new <= max_new})
     failed = [c for c in checks if not c["passed"]]
-    return {"passed": not failed, "checks": checks, "failed": [f"{c['metric']} ({c['kind']})" for c in failed]}
+    return {"passed": not failed, "checks": checks, "failed": [f"{c['metric']} ({c['kind']})" for c in failed],
+            "paired": comparison}

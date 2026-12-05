@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     answerer: str = "ollama"
     embedder: str = "ollama"
     llm_timeout_s: float = 300.0
+    gen_temperature: float = 0.0  # 0 = greedy decoding; >0 only for noise experiments
+    # Caches make repeated runs of an unchanged config instant. Turn them off to measure real latency and
+    # run-to-run variance (DOCASSIST_LLM_CACHE=false DOCASSIST_QUERY_CACHE=false).
+    llm_cache: bool = True
+    query_cache: bool = True  # query embeddings; document embeddings are always cached by content hash
 
     # Connection pools for the query-time roles (one pool per role, shared by all requests)
     pool_min: int = 1

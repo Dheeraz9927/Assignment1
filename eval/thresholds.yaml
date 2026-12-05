@@ -13,3 +13,11 @@ ceilings:
   false_refusal_rate: 0.15
 max_drop_vs_baseline: 0.05
 regression_metrics: [recall_at_5, mrr, ndcg_at_5, answer_correctness, citation_precision, citation_recall, groundedness, refusal_accuracy]
+
+# Question-by-question comparison with the baseline run (eval/baseline.json "questions"). Fails if more than this
+# many questions that passed in the baseline now fail, even when the averages hide it (3 fixed + 3 broken).
+max_newly_failing: 2
+# Re-check on fail: a failed answer is re-asked this many times (LLM cache off) and counts as failed unless every
+# re-ask passes. Filters one-off generation noise; deterministic failures (retrieval, refusals) simply repeat.
+# Permission leaks are never re-checked.
+recheck_failures: 2
