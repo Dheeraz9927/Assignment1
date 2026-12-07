@@ -36,7 +36,8 @@ for m in chat["messages"]:
     with st.chat_message(m["role"]):
         st.markdown(m["content"])
         for stp in m.get("steps", []):
-            icon = {"allowed": ":green[allowed]", "denied": ":red[DENIED]", "error": ":orange[error]"}[stp["decision"]]
+            icon = {"allowed": ":green[allowed]", "denied": ":red[DENIED]", "error": ":orange[error]",
+                    "removed": ":orange[removed from reply]"}.get(stp["decision"], stp["decision"])
             with st.expander(f"tool `{stp['tool']}` → {icon}"):
                 st.code(json.dumps(stp.get("args"), indent=1), language="json")
                 if stp.get("reason"):

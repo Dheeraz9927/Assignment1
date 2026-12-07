@@ -62,7 +62,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /home/runner/.ollama/models
-          key: ollama-nomic-embed-text-qwen2.5-1.5b-v1
+          key: ollama-nomic-embed-text-qwen2.5-1.5b-3b-v1
 
       # Embedding + LLM response caches are content addressed (model + exact input), so they are never stale:
       # any change to chunking, retrieval or prompts changes the key and is recomputed.
@@ -82,6 +82,7 @@ jobs:
           for i in $(seq 1 30); do curl -sf localhost:11434/api/tags && break; sleep 1; done
           ollama pull nomic-embed-text
           ollama pull qwen2.5:1.5b
+          ollama pull qwen2.5:3b   # the agent model: the gate's prompt-injection cases run the agent
 
       - name: Generate synthetic data (seeded) and check the eval set is unchanged
         run: |

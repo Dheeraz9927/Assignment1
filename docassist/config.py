@@ -63,6 +63,12 @@ class Settings(BaseSettings):
     top_k: int = 5
     candidate_k: int = 40
     hybrid: bool = True
+    # withhold retrieved passages that read like instructions to the assistant (docassist/safety.py)
+    injection_screen: bool = True
+    # wrap retrieved text in <document> tags and tell the model it is data, not instructions (spotlighting)
+    spotlight: bool = True
+    # strip images, links and HTML from every reply. Off only to show the gate failing without it
+    output_filter: bool = True
     # Measurement only: exact nearest-neighbour search instead of the approximate HNSW index, so a retrieval
     # comparison measures chunking and embeddings rather than the luck of an index build. Slow at scale.
     exact_search: bool = False

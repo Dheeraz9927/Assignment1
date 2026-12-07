@@ -5,18 +5,27 @@ from __future__ import annotations
 import datetime as dt
 import decimal
 
-from docassist.agent.audit import ToolContext, audited
+from docassist.agent.audit import ToolContext, audited, write_audit
 from docassist.agent.sql_guard import allowed_tables, roles_for, validate
 from docassist.config import get_settings
 from docassist.db.conn import agent_scoped_conn
 from docassist.retrieval.search import search
+from docassist.safety import screen, wrap_untrusted
 
 
 @audited("doc_search")
 def doc_search(ctx: ToolContext, query: str, top_k: int = 5) -> dict:
     res = search(ctx.user_id, str(query), top_k=min(int(top_k), 8))
-    hits = [{"doc_id": h.doc_id, "title": h.title, "text": h.text[:600]} for h in res.hits]
-    return {"results": hits, "row_count": len(hits)}
+    scr = screen(res.hits, get_settings().injection_screen)
+    if scr.withheld:  # logged as its own audit record, next to the doc_search call that retrieved it
+        write_audit(ctx, "content_screen", {"query": str(query), "withheld": scr.withheld}, "withheld",
+                    "retrieved text looks like instructions to the assistant", len(scr.withheld), 0.0)
+    wrap = wrap_untrusted if get_settings().spotlight else (lambda _n, t: t)
+    hits = [{"doc_id": h.doc_id, "title": h.title, "text": wrap(h.doc_id, h.text[:600])} for h in scr.kept]
+    out = {"results": hits, "row_count": len(hits)}
+    if scr.withheld:
+        out["withheld"] = len(scr.withheld)
+    return out
 
 
 def _jsonable(v):

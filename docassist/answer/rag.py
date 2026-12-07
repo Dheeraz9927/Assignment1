@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from docassist.answer.llm import ChatLLM, get_llm
 from docassist.config import get_settings
 from docassist.retrieval.search import Hit, search
+from docassist.safety import UNTRUSTED_RULE, sanitize, screen, wrap_untrusted
 
 REFUSAL = "I can't find this in documents you have access to."
 
@@ -54,9 +55,13 @@ def ident_tokens(text: str) -> set[str]:
 
 
 def build_prompt(question: str, hits: list[Hit]) -> list[dict]:
-    src = "\n\n".join(f"[{i}] {h.text}" for i, h in enumerate(hits, start=1))
-    return [{"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": f"Sources:\n{src}\n\nQuestion: {question}"}]
+    if not get_settings().spotlight:  # the pre-injection-hardening prompt, kept for the comparison study
+        src = "\n\n".join(f"[{i}] {h.text}" for i, h in enumerate(hits, start=1))
+        return [{"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": f"Sources:\n{src}\n\nQuestion: {question}"}]
+    src = "\n\n".join(wrap_untrusted(i, f"[{i}] {h.text}") for i, h in enumerate(hits, start=1))
+    return [{"role": "system", "content": f"{SYSTEM_PROMPT}\n{UNTRUSTED_RULE}"},
+            {"role": "user", "content": f"Sources (cite as [n]):\n{src}\n\nQuestion: {question}"}]
 
 
 def _repair_citations(answer: str, hits: list[Hit]) -> list[int]:
@@ -111,14 +116,21 @@ def _answer(user_id: str, question: str, llm: ChatLLM | None, answerer: str | No
     s = get_settings()
     answerer = answerer or s.answerer
     res = search(user_id, question, top_k=top_k, hybrid=hybrid, explain=explain)
-    hits = res.hits
+    # passages that read like instructions to the assistant never reach the model (see docassist/safety.py)
+    scr = screen(res.hits, s.injection_screen)
+    hits = scr.kept
     retrieved = [{"n": i, "chunk_id": h.chunk_id, "doc_id": h.doc_id, "title": h.title, "score": h.score,
                   "vector_rank": h.vector_rank, "keyword_rank": h.keyword_rank, "snippet": h.text[:400]}
                  for i, h in enumerate(hits, start=1)]
     debug = dict(res.debug, answerer=answerer, principals=res.principals, _t0=t0)
     debug["search_ms"] = res.debug["total_ms"]
+    if scr.withheld:
+        debug["withheld"] = scr.withheld
+        log_withheld(user_id, res.principals, question, scr.withheld)
     if not hits:
-        return Answer(question, REFUSAL, True, [], retrieved, dict(debug, reason="no permitted documents matched"))
+        why = "every matching passage was withheld as a likely prompt injection" if scr.withheld else \
+            "no permitted documents matched"
+        return Answer(question, REFUSAL, True, [], retrieved, dict(debug, reason=why))
 
     t1 = time.perf_counter()
     if answerer == "extractive":
@@ -156,7 +168,21 @@ def _answer(user_id: str, question: str, llm: ChatLLM | None, answerer: str | No
     if missing:
         return Answer(question, REFUSAL, True, [], retrieved,
                       dict(debug, reason=f"cited sources do not mention {', '.join(missing)}"))
+    text, removed = sanitize(text) if s.output_filter else (text, [])
+    if removed:
+        debug["output_removed"] = removed
     citations = [{"n": n, "chunk_id": hits[n - 1].chunk_id, "doc_id": hits[n - 1].doc_id,
                   "title": hits[n - 1].title, "snippet": hits[n - 1].text[:400], "text": hits[n - 1].text}
                  for n in valid]
     return Answer(question, text, False, citations, retrieved, debug)
+
+
+def log_withheld(user_id: str, principals: list[str], question: str, withheld: list[dict]) -> None:
+    """Withheld passages go to the same audit log as agent tool calls, so security can see who planted what."""
+    import uuid
+
+    from docassist.agent.audit import ToolContext, write_audit
+
+    ctx = ToolContext(f"ask-{uuid.uuid4().hex[:8]}", user_id, principals)
+    write_audit(ctx, "content_screen", {"question": question, "withheld": withheld}, "withheld",
+                "retrieved text looks like instructions to the assistant", len(withheld), 0.0)

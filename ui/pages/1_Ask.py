@@ -48,7 +48,11 @@ if a:
                 st.text(c["snippet"])
                 if st.button("Open full document", key=f"open-{c['n']}"):
                     d = api("GET", f"/documents/{c['doc_id']}", user=user)
-                    st.markdown(d.json()["text"] if d.status_code == 200 else f":red[{d.json()['detail']}]")
+                    # plain text, never markdown: a document can carry an image whose URL the browser would fetch
+                    if d.status_code == 200:
+                        st.text(d.json()["text"])
+                    else:
+                        st.error(d.json()["detail"])
 
     d = a["debug"]
     with st.expander("Why these results? (retrieval debug)"):
@@ -59,6 +63,11 @@ if a:
         c4.metric("Hidden by permissions", d.get("hidden_by_acl"),
                   help="Of the 40 nearest chunks in the whole index, how many you may not open. Count only, never text.")
         st.caption(f"Your principals: {', '.join(d.get('principals', []))}")
+        if d.get("withheld"):
+            st.warning(f"{len(d['withheld'])} passage(s) withheld from the model: they read like instructions to the "
+                       "assistant (" + ", ".join(sorted({w['doc_id'] for w in d['withheld']})) + ")")
+        if d.get("output_removed"):
+            st.warning(f"Removed from the answer: {'; '.join(d['output_removed'])}")
         st.dataframe([{k: r[k] for k in ("n", "doc_id", "score", "vector_rank", "keyword_rank")} for r in a["retrieved"]],
                      width="stretch", hide_index=True)
         st.caption(f"Raw model output: {d.get('raw_answer')!r} · generate {d.get('generate_ms')} ms · total {d.get('total_ms')} ms")

@@ -71,7 +71,7 @@ docker compose up -d postgres                 # Postgres 16 + pgvector
 ollama pull nomic-embed-text && ollama pull qwen2.5:1.5b && ollama pull qwen2.5:3b
 uv sync
 
-uv run docassist generate --seed 42           # 5,540 docs, 200 users, 165 groups, 64 eval questions
+uv run docassist generate --seed 42           # 5,546 docs, 200 users, 165 groups, 74 eval questions
 uv run docassist index                        # first run embeds everything (~80 s on an M-series Mac)
 
 # API + UI
@@ -99,7 +99,7 @@ uv run docassist agent -u dave "Which 3 projects have the largest budget?"
 ### Tests
 
 ```bash
-uv run pytest -q          # 126 tests, ~70 s. Needs Postgres; uses a separate docassist_test database
+uv run pytest -q          # 153 tests, ~70 s. Needs Postgres; uses a separate docassist_test database
 ```
 
 The tests use a deterministic hashing embedder and scripted LLMs, so they need no model server. The 6 UI smoke tests
@@ -125,7 +125,8 @@ Measured on a MacBook (M-series, native Ollama). The full eval run is stored in
 processed only the 35 remaining items: 17 of its chunks were served from the embedding cache, and the ACL-only
 changes needed 0 embeddings.
 
-**Evaluation** (64 questions: 38 factual, 10 multi-document, 10 permission-denied, 6 unanswerable; answers by
+**Evaluation** (64 questions: 38 factual, 10 multi-document, 10 permission-denied, 6 unanswerable, plus 10
+prompt-injection cases added in the follow-up, see [docs/review/06-prompt-injection.md](docs/review/06-prompt-injection.md); answers by
 `qwen2.5:1.5b`):
 
 | metric | baseline (main) | no hybrid (`demo/gate-failure`) |
@@ -163,13 +164,16 @@ How the system got to 64/64 is recorded in the eval history, and the steps are w
 - Out-of-role tables, restricted columns, write requests and injected SQL are refused.
 - All of these are covered by 62 deterministic guardrail tests (scripted LLM), plus database-level tests showing the
   agent role cannot write even if the guard were bypassed.
+- Instructions hidden in retrieved documents (prompt injection) are screened out, every reply loses images, links and
+  HTML, and 10 poisoned-document cases are part of the release gate (ceiling 0). See
+  [docs/review/06-prompt-injection.md](docs/review/06-prompt-injection.md).
 
 ## Follow-up review questions
 
 Answers to the reviewers' second round of questions, each backed by code, tests and measurements:
 [docs/review/](docs/review/README.md). They cover change detection when mtime lies, the chunk-size study, user
-identity on pooled connections (tested through PgBouncer), run-to-run noise in the gate, and p95 latency, load and
-cost over 1,000 questions.
+identity on pooled connections (tested through PgBouncer), run-to-run noise in the gate, p95 latency, load and
+cost over 1,000 questions, and prompt injection through retrieved documents.
 
 ## Repository layout
 
@@ -188,7 +192,7 @@ docassist/
   cli.py                 `docassist` command
 ui/                      Streamlit app (5 pages)
 eval/                    questions.jsonl, thresholds.yaml, baseline.json, results/
-tests/                   126 tests
+tests/                   153 tests
 docs/gate-failure.md     the failing gate run, explained
 ```
 

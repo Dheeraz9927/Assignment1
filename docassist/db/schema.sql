@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS tool_audit (
     user_id    text NOT NULL,
     tool       text NOT NULL,
     args       jsonb NOT NULL,
-    decision   text NOT NULL,                -- allowed | denied | error
+    decision   text NOT NULL,                -- allowed | denied | error | withheld | removed
     reason     text,
     row_count  int,
     latency_ms double precision

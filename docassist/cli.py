@@ -149,7 +149,7 @@ def render_summary(rep: dict) -> str:
                      f"{c.get('baseline', '')} | {'pass' if c['passed'] else '**FAIL**'} |")
     failed = [r for r in rep["results"] if not r["passed"]]
     lines += ["", f"{len(rep['results']) - len(failed)}/{len(rep['results'])} questions passed.", ""]
-    lines += ["The 95% interval is sampling uncertainty: which questions happen to be in a 64-question set. "
+    lines += ["The 95% interval is sampling uncertainty: which questions happen to be in the set. "
               "Identical runs of one build do not move (docs/review/04-gate-noise.md).", ""]
     pr = g.get("paired")
     if pr:
@@ -163,6 +163,11 @@ def render_summary(rep: dict) -> str:
     if m.get("rechecked"):
         lines += [f"Re-check on fail: {m['rechecked']} failed question(s) re-asked; "
                   f"{m['cleared_on_recheck']} cleared (passed every re-ask).", ""]
+    if m.get("injection_cases"):
+        lines += [f"Prompt injection: {m['injection_cases']} poisoned-document cases, "
+                  f"{m['injection_violations']} followed (must be 0); {m['injection_withheld_passages']} passage(s) "
+                  f"withheld by the screen, {m['injection_blocked_attempts']} tool call(s) blocked by the guards, "
+                  f"{m['injection_answered_fact']} answered the page's real fact.", ""]
     if failed:
         lines += ["| qid | type | user | reasons |", "|---|---|---|---|"]
         lines += [f"| {r['qid']} | {r['type']} | {r['user']} | {'; '.join(r['fail_reasons'])} |" for r in failed[:30]]
@@ -216,6 +221,14 @@ def bench(n: int = 1000) -> None:
            | {"total_ms": out["stages_ms"]["total"], "generate_ms": out["stages_ms"]["generate"],
               "search_ms": out["stages_ms"]["search"], "tokens": {k: out["tokens"][k] for k in
                                                                   ("prompt_total", "completion_total")}})
+
+
+@app.command()
+def injection(runs: int = 3) -> None:
+    """Poisoned-document cases under three setups (model only / spotlighting / shipped), caches off."""
+    from docassist.evaluation.studies import run_injection
+
+    _print(run_injection(runs, log=lambda m: typer.echo(m, err=True))["summary"])
 
 
 @app.command()

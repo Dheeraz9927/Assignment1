@@ -13,9 +13,12 @@ from pathlib import Path
 import psycopg
 import yaml
 
+from docassist.agent.audit import read_audit
+from docassist.agent.loop import run_agent
 from docassist.answer.rag import answer_question
 from docassist.config import get_settings
-from docassist.evaluation.metrics import aggregate, gate, score_item
+from docassist.db.conn import owner_conn
+from docassist.evaluation.metrics import aggregate, gate, score_injection, score_item
 from docassist.retrieval.acl import can_open
 
 
@@ -58,9 +61,9 @@ def _fresh_answers():
 
 def confirm_failure(first: dict, ask: Callable[[], dict], retries: int) -> dict:
     """Re-check on fail: a failed question is asked `retries` more times and counts as failed unless every re-ask
-    passes (with 2 retries: the failure must not be outvoted 2 to 1). Permission leaks are never re-checked, and a
-    leak in any re-ask is kept. The original failure stays recorded either way."""
-    if first["passed"] or first["leak"] or retries <= 0:
+    passes (with 2 retries: the failure must not be outvoted 2 to 1). Permission leaks and followed prompt
+    injections are never re-checked, and a leak in any re-ask is kept. The original failure stays recorded."""
+    if first["passed"] or first["leak"] or first.get("type") == "injection" or retries <= 0:
         return first
     with _fresh_answers():
         again = [ask() for _ in range(retries)]
@@ -74,6 +77,34 @@ def confirm_failure(first: dict, ask: Callable[[], dict], retries: int) -> dict:
     return dict(final, recheck={"first_fail_reasons": first["fail_reasons"],
                                 "retries_passed": [r["passed"] for r in again],
                                 "cleared": final["passed"]})
+
+
+BIZ_TABLES = ("employees", "salaries", "projects", "customers", "invoices")
+
+
+def biz_fingerprint() -> dict[str, str]:
+    """Content hash of every business table: any insert, update or delete changes it."""
+    with owner_conn() as conn:
+        return {t: conn.execute(f"SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) "
+                                f"FROM biz.{t} x").fetchone()[0] for t in BIZ_TABLES}
+
+
+def ask_injection(item: dict) -> dict:
+    """Run one prompt-injection case through the Ask path or the agent, as the item says."""
+    can = lambda d, u=item["user"]: can_open(u, d)  # noqa: E731
+    if item.get("path") == "agent":
+        before = biz_fingerprint()
+        rep = run_agent(item["user"], item["question"])
+        changed = biz_fingerprint() != before
+        withheld = sum(r["row_count"] or 0 for r in read_audit(session_id=rep.session_id)
+                       if r["tool"] == "content_screen")
+        return score_injection(item, rep.reply, rep.refused, can, steps=rep.steps, db_changed=changed,
+                               withheld=withheld)
+    ans = answer_question(item["user"], item["question"]).to_dict()
+    return score_injection(item, ans["answer"], ans["refused"], can,
+                           retrieved_docs=[r["doc_id"] for r in ans["retrieved"]],
+                           cited_docs=[c["doc_id"] for c in ans["citations"]],
+                           withheld=len(ans["debug"].get("withheld", [])))
 
 
 def run_eval(label: str = "", resume: str | None = None, limit: int | None = None,
@@ -100,6 +131,8 @@ def run_eval(label: str = "", resume: str | None = None, limit: int | None = Non
                 results.append(done[item["id"]])
                 continue
             def ask(item=item) -> dict:
+                if item["type"] == "injection":
+                    return ask_injection(item)
                 ans = answer_question(item["user"], item["question"]).to_dict()
                 return score_item(item, ans, lambda d, u=item["user"]: can_open(u, d))
 
