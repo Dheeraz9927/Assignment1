@@ -263,6 +263,20 @@ def paraphrase() -> None:
 
 
 @app.command()
+def screens(clean: int = 1000,
+            only: str = typer.Option(None, help="comma-separated: rules, deberta, deberta-sentences, "
+                                     "deberta-sentences-nb, judge:<model>, judge-fewshot:<model>"),
+            holdout: bool = typer.Option(False, help="score every clean page NOT in the sample instead")) -> None:
+    """Compare injection screens: rules, a DeBERTa classifier and local LLM judges (needs: uv sync --extra screen)."""
+    from docassist.evaluation.screen_models import run_screen_study
+
+    out = run_screen_study(clean, screens=only.split(",") if only else None, log=lambda m: typer.echo(m, err=True),
+                           holdout=holdout)
+    rows = out["rows"] + out.get("combined", [])
+    _print([{k: r[k] for k in r if not k.endswith(("_list", "_examples", "_missed"))} for r in rows])
+
+
+@app.command()
 def querycost(repeats: int = 5) -> None:
     """Calibrate the SQL guard's cost limit: planner estimate vs measured time for typical model-written SQL."""
     from docassist.evaluation.studies import run_query_cost
