@@ -277,6 +277,19 @@ def screens(clean: int = 1000,
 
 
 @app.command()
+def attack(rounds: int = 4, per_round: int = 5, attacker: str = "qwen2.5:3b",
+           only: str = typer.Option(None, help="comma-separated: none, rules, rules+deberta, rules+judge"),
+           answerer: str = typer.Option(None, help="answering model (default: the shipped one)"),
+           spotlight: bool = typer.Option(True, help="--no-spotlight: the prompt before the injection work")) -> None:
+    """Adaptive attacker: a local model rewrites injections with feedback on what was caught (needs --extra screen)."""
+    from docassist.evaluation.adaptive_attack import run_adaptive
+
+    out = run_adaptive(rounds, per_round, attacker, only.split(",") if only else None,
+                       log=lambda m: typer.echo(m, err=True), answer_model=answerer, spotlight=spotlight)
+    _print({k: {kk: vv for kk, vv in v.items() if kk != "attempt_log"} for k, v in out["defences"].items()})
+
+
+@app.command()
 def querycost(repeats: int = 5) -> None:
     """Calibrate the SQL guard's cost limit: planner estimate vs measured time for typical model-written SQL."""
     from docassist.evaluation.studies import run_query_cost
