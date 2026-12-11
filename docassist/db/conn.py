@@ -130,7 +130,8 @@ def directory_conn():
 def reader_conn(principals: list[str]):
     """Query-time connection as app_reader. RLS hides every chunk whose ACL does not intersect `principals`."""
     s = get_settings()
-    local = (f"SET LOCAL hnsw.ef_search = {int(s.hnsw_ef_search)}", "SET LOCAL hnsw.iterative_scan = relaxed_order")
+    mode = s.hnsw_iterative_scan if s.hnsw_iterative_scan in ("off", "relaxed_order", "strict_order") else "relaxed_order"
+    local = (f"SET LOCAL hnsw.ef_search = {int(s.hnsw_ef_search)}", f"SET LOCAL hnsw.iterative_scan = {mode}")
     if s.exact_search:  # measurement only: skip the approximate HNSW index, rank every visible chunk exactly
         local += ("SET LOCAL enable_indexscan = off",)
     return scoped_conn(s.reader_url, {"app.principals": ",".join(principals)}, local=local)

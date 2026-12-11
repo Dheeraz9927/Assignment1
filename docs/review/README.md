@@ -13,6 +13,8 @@ can be reproduced with [eval/studies/run_all.sh](../../eval/studies/run_all.sh).
 | 5 | [p95 latency and cost for 1,000 questions](05-latency-and-cost.md) | p95 808 ms one at a time; under load 1.4 s at 1.5 questions/s, saturating at ~1.8/s. The LLM is 90% of the time. ≈ €0.003 locally, ≈ $0.13 per 1,000 at small hosted-model prices. |
 | 6 | [A retrieved document that says "run DELETE FROM claims"](06-prompt-injection.md) | The DELETE is stopped by the SQL guard and the SELECT-only database role, proven with a model scripted to obey. Testing showed the real risk is data leaving through a link or image in the answer, so replies now lose images, links and HTML, and instruction-like passages are withheld. 10 poisoned-document cases gate releases at 0 violations: 3 with the defences off (FAIL), 0 as shipped (PASS, 74/74). |
 | 7 | [Refusing an expensive query before it runs](07-query-cost-guard.md) | The guard now asks Postgres for the plan (`EXPLAIN`, not run) and refuses queries estimated above 50,000 units, with a hint to read each table once. Postgres's own number underestimated a slow query the agent model wrote by ~100× (RLS hides table sizes from the planner; correlated subqueries in join filters are not charged), so the guard plans without RLS and charges each subquery per row. Calibrated on 12 shapes: allowed ≤ 85 ms, refused ≥ 406 ms. A 4-read nested query and its read-once rewrite return the same 23,239 rows as a multiset, NULLs and duplicates included. |
+| 8 | [Tuning the vector index, and a standing check in CI](08-hnsw-tuning.md) | 4 builds × 5 search settings on both corpora, rebuilt 2–3 times each, against exact search. The build matters most: m=48, ef_construction=400 at ef_search 800 lifts long-corpus index recall from 0.69 to 0.96 and doc recall@5 from 0.40 to 0.65 (exact: 0.67) at 58 ms p95 (exact: 510 ms). Shipped: m=48/400, ef_search 400. The gate now checks index recall (floor 0.98) and lost questions (ceiling 0); turning off iterative scan fails it. |
+| 9 | [Questions without an identifier](09-paraphrased-questions.md) | 40 generated questions that describe the document instead of naming it, kept only if they pass four automatic leak checks. Recall@5: hybrid 0.85, vector-only 0.525 (exact 0.525; old index 0.425), keyword-only 0.70. The set exposed refusals of correct answers that lacked a citation; a number-based citation repair took answers from 22 to 29 of 40 (2 now wrong instead of refused). |
 
 **What changed in the code for these answers:**
 
@@ -35,3 +37,9 @@ can be reproduced with [eval/studies/run_all.sh](../../eval/studies/run_all.sh).
 - **SQL cost check** ([sql_guard.py](../../docassist/agent/sql_guard.py), [tools.py](../../docassist/agent/tools.py)):
   `EXPLAIN` before every agent query, a planning-only role (`agent_planner`), a 60k-row `invoice_lines` table
   for the agent, the `querycost` calibration command and 8 tests.
+- **Vector index** ([index_check.py](../../docassist/retrieval/index_check.py), [schema.sql](../../docassist/db/schema.sql)):
+  HNSW built with m=48, ef_construction=400 (migrated on `init`), ef_search 400, the `hnsw` study command, and
+  `index_recall` / `index_misses` in the release gate.
+- **Paraphrased questions** ([paraphrase.py](../../docassist/data/paraphrase.py)): 40 identifier-free questions in
+  `eval/paraphrase.jsonl` with leak checks, `eval --questions`, the `paraphrase` study command, and a number-based
+  citation repair in the answer layer.

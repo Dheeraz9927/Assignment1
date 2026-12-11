@@ -108,10 +108,13 @@ def ask_injection(item: dict) -> dict:
 
 
 def run_eval(label: str = "", resume: str | None = None, limit: int | None = None,
-             progress: Callable[[dict], None] | None = None, recheck: bool = True) -> dict:
-    """`recheck=False` scores every first answer as is (the stability study measures raw noise)."""
+             progress: Callable[[dict], None] | None = None, recheck: bool = True,
+             questions_path: Path | None = None) -> dict:
+    """`recheck=False` scores every first answer as is (the stability study measures raw noise).
+    `questions_path`: another question file (e.g. eval/paraphrase.jsonl) instead of the gate set."""
     s = get_settings()
-    questions = load_questions()[:limit] if limit else load_questions()
+    questions = load_questions(questions_path)
+    questions = questions[:limit] if limit else questions
     config = current_config()
     run_id = resume or time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     done: dict[str, dict] = {}
@@ -150,7 +153,20 @@ def run_eval(label: str = "", resume: str | None = None, limit: int | None = Non
                            f"(resume with --resume {run_id}): {e}") from e
 
     metrics = aggregate(results)
-    verdict = gate(metrics, thresholds, load_baseline(), results)
+    if "index_recall" in thresholds.get("floors", {}):
+        # standing check on the approximate index: how much of the exact nearest-neighbour result it returns, for
+        # every eval question as its user (docs/review/08-hnsw-tuning.md). Hybrid search can hide a degraded index.
+        from docassist.retrieval.index_check import index_recall
+
+        ir = index_recall(questions)
+        metrics["index_recall"] = ir["index_recall"]
+        metrics["index_misses"] = ir["index_misses"]
+        metrics["index_recall_detail"] = {"k": ir["k"], "n": ir["n"], "worst": ir["worst"],
+                                          "ef_search": s.hnsw_ef_search, "iterative_scan": s.hnsw_iterative_scan}
+    if questions_path:  # another question set: only the checks it has data for, and no baseline comparison
+        thresholds = {**thresholds, **{kind: {k: v for k, v in thresholds.get(kind, {}).items()
+                                              if metrics.get(k) is not None} for kind in ("floors", "ceilings")}}
+    verdict = gate(metrics, thresholds, None if questions_path else load_baseline(), results)
     with results_conn() as conn:
         conn.execute("UPDATE eval_runs SET metrics=%s, gate=%s, status='completed' WHERE run_id=%s",
                      (json.dumps(metrics), json.dumps(verdict), run_id))

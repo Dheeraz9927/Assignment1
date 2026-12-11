@@ -419,3 +419,200 @@ def _count(table: str) -> int:
 
     with owner_conn() as conn:
         return conn.execute(f"SELECT count(*) FROM biz.{table}").fetchone()[0]
+
+
+# ----------------------------------------------------------------------------- HNSW index tuning
+def _build_index(m: int, efc: int, workers: int = 2) -> dict:
+    """Drop and rebuild the chunk index with the given build settings; time it and measure it."""
+    import psycopg
+
+    with psycopg.connect(get_settings().database_url, autocommit=True) as conn:
+        conn.execute("SET maintenance_work_mem = '1GB'")  # the whole graph fits in memory while building
+        # parallel builds keep the graph in shared memory; Docker's default /dev/shm (64 MB) cannot hold a 1 GB graph
+        conn.execute(f"SET max_parallel_maintenance_workers = {int(workers)}")
+        conn.execute("DROP INDEX IF EXISTS chunks_emb_idx")
+        t = time.perf_counter()
+        conn.execute(f"CREATE INDEX chunks_emb_idx ON chunks USING hnsw (embedding vector_cosine_ops) "
+                     f"WITH (m = {int(m)}, ef_construction = {int(efc)})")
+        secs = time.perf_counter() - t
+        size = conn.execute("SELECT pg_relation_size('chunks_emb_idx')").fetchone()[0]
+        conn.execute("ANALYZE chunks")
+    return {"build_s": round(secs, 1), "size_mb": round(size / 2**20, 1)}
+
+
+def run_hnsw(tag: str, builds: list[tuple[int, int]], efs: list[int], rebuilds: int = 3, n_queries: int = 500,
+             restore: tuple[int, int] = (16, 64), workers: int = 2, log: Callable[[str], None] = print) -> dict:
+    """HNSW tuning on the database DOCASSIST_DATABASE_URL points at.
+
+    For every build setting (m, ef_construction), rebuilt `rebuilds` times (HNSW builds are randomised), and every
+    ef_search: index recall against exact search (with and without the permission filter), p50/p95 latency of the
+    vector query, the eval's vector-only recall@5, build time and index size. Exact results are computed once."""
+    import numpy as np
+
+    from docassist.data.generate import bench_questions
+    from docassist.db.conn import owner_conn
+    from docassist.evaluation.metrics import recall_at, unique_docs
+    from docassist.evaluation.runner import load_questions
+    from docassist.ingest.embedder import get_embedder
+    from docassist.retrieval.acl import principals_for
+    from docassist.retrieval.index_check import approx_and_exact, overlap
+    from docassist.retrieval.search import search
+
+    s = get_settings()
+    k = s.candidate_k
+    with owner_conn() as conn:
+        n_chunks = conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
+        known = {r[0] for r in conn.execute("SELECT DISTINCT doc_id FROM chunks")}
+    evalq = [q for q in load_questions() if all(d in known for d in q.get("expected_doc_ids", []))]
+    answerable = [q for q in evalq if q.get("expected_doc_ids") and q["type"] in ("factual", "multi_doc")]
+    extra = [q for q in bench_questions(n_queries, seed=7) if q["type"] != "unknown_entity"]
+    queries = (evalq + extra)[:n_queries]
+    log(f"{n_chunks} chunks; {len(queries)} queries ({len(evalq)} eval + bench); {len(answerable)} answerable eval")
+    vecs = [np.asarray(v, dtype=np.float32) for v in get_embedder().embed([q["question"] for q in queries], "query")]
+    principals = {u: principals_for(u) for u in {q["user"] for q in queries}}
+
+    # exact references, once (they do not depend on the index)
+    t0 = time.perf_counter()
+    exact_f, exact_u, exact_ms = [], [], []
+    with owner_conn() as conn:
+        conn.execute("SET LOCAL enable_indexscan = off")
+        for q, v in zip(queries, vecs, strict=True):
+            r = approx_and_exact(principals[q["user"]], v, k)
+            exact_f.append(r["exact"])
+            exact_u.append([x[0] for x in conn.execute(
+                "SELECT chunk_id FROM chunks ORDER BY embedding <=> %s LIMIT %s", (v, k)).fetchall()])
+    for q, v in list(zip(queries, vecs, strict=True))[:100]:  # exact latency as the reader, for reference
+        s.exact_search = True
+        exact_ms.append(_timed_vector(principals[q["user"]], v, k))
+        s.exact_search = False
+    log(f"exact references in {time.perf_counter() - t0:.0f}s; exact p95 {pct(exact_ms, 95)} ms")
+
+    def exact_doc_recall() -> float:
+        s.exact_search, s.hybrid = True, False
+        try:
+            return _doc_recall(answerable, search, recall_at, unique_docs)
+        finally:
+            s.exact_search, s.hybrid = False, True
+
+    out = {"tag": tag, "chunks": n_chunks, "queries": len(queries), "k": k, "answerable": len(answerable),
+           "exact": {"p50_ms": pct(exact_ms, 50), "p95_ms": pct(exact_ms, 95), "doc_recall_at_5": exact_doc_recall()},
+           "build_settings": {"maintenance_work_mem": "1GB", "max_parallel_maintenance_workers": workers}, "rows": []}
+    modes = ["relaxed_order", "off"]
+    for m, efc in builds:
+        for b in range(rebuilds):
+            info = _build_index(m, efc, workers)
+            log(f"m={m} ef_construction={efc} build {b + 1}/{rebuilds}: {info['build_s']}s, {info['size_mb']} MB")
+            for ef in efs:
+                for mode in modes:
+                    if mode == "off" and ef != 100:
+                        continue  # iterative scan off only at the production ef_search, to show what it adds
+                    s.hnsw_ef_search, s.hnsw_iterative_scan = ef, mode
+                    for q, v in list(zip(queries, vecs, strict=True))[:30]:  # warm-up, not measured
+                        approx_and_exact(principals[q["user"]], v, k, exact=[])
+                    rf, rf5, ru, ms = [], [], [], []
+                    for i, (q, v) in enumerate(zip(queries, vecs, strict=True)):
+                        r = approx_and_exact(principals[q["user"]], v, k, exact=exact_f[i])
+                        rf.append(overlap(r["approx"], exact_f[i], k))
+                        rf5.append(overlap(r["approx"], exact_f[i], 5))
+                        ms.append(r["ms"])
+                        ru.append(overlap(approx_and_exact(None, v, k, exact=exact_u[i])["approx"], exact_u[i], k))
+                    s.hybrid = False
+                    doc_r = _doc_recall(answerable, search, recall_at, unique_docs)
+                    s.hybrid = True
+                    row = {"m": m, "ef_construction": efc, "build": b + 1, **info, "ef_search": ef,
+                           "iterative_scan": mode, "index_recall": round(float(np.mean(rf)), 4),
+                           "index_recall_at_5": round(float(np.mean(rf5)), 4),
+                           "index_recall_unfiltered": round(float(np.mean(ru)), 4),
+                           "queries_below_0_5": sum(1 for x in rf if x < 0.5),
+                           "p50_ms": pct(ms, 50), "p95_ms": pct(ms, 95), "doc_recall_at_5": doc_r}
+                    out["rows"].append(row)
+                    log(f"  ef_search={ef} {mode}: recall {row['index_recall']} (unfiltered "
+                        f"{row['index_recall_unfiltered']}), {row['queries_below_0_5']} queries < 0.5, "
+                        f"p95 {row['p95_ms']} ms, doc recall@5 {doc_r}")
+    s.hnsw_ef_search, s.hnsw_iterative_scan = 100, "relaxed_order"
+    _build_index(*restore, workers)
+    out["restored"] = {"m": restore[0], "ef_construction": restore[1]}
+    (_out_dir() / f"hnsw-{tag}.json").write_text(json.dumps(out, indent=1))
+    (_out_dir() / f"hnsw-{tag}.md").write_text(_hnsw_table(out))
+    return out
+
+
+def _timed_vector(principals: list[str], v, k: int) -> float:
+    from docassist.db.conn import reader_conn
+    from docassist.retrieval.index_check import _FILTERED
+
+    with reader_conn(principals) as conn, conn.cursor() as cur:
+        t = time.perf_counter()
+        cur.execute(_FILTERED, {"qvec": v, "k": k, "principals": principals})
+        cur.fetchall()
+        return (time.perf_counter() - t) * 1000
+
+
+def _doc_recall(items: list[dict], search, recall_at, unique_docs) -> float:
+    vals = []
+    for q in items:
+        hits = search(q["user"], q["question"], top_k=get_settings().top_k).hits
+        vals.append(recall_at(unique_docs([h.doc_id for h in hits]), q["expected_doc_ids"], 5))
+    return round(sum(vals) / len(vals), 4) if vals else 0.0
+
+
+def _hnsw_table(out: dict) -> str:
+    """Mean and range over rebuilds for each (m, ef_construction, ef_search, mode)."""
+    groups: dict[tuple, list[dict]] = {}
+    for r in out["rows"]:
+        groups.setdefault((r["m"], r["ef_construction"], r["ef_search"], r["iterative_scan"]), []).append(r)
+
+    def rng(rows: list[dict], key: str, fmt: str = "{:.3f}") -> str:
+        v = [r[key] for r in rows]
+        return fmt.format(statistics.mean(v)) + (f" ({fmt.format(min(v))}–{fmt.format(max(v))})" if len(v) > 1 else "")
+
+    e = out["exact"]
+    md = [f"{out['chunks']:,} chunks, {out['queries']} queries, k = {out['k']}. Exact search: p95 {e['p95_ms']} ms, "
+          f"vector-only doc recall@5 {e['doc_recall_at_5']}. Mean over rebuilds, (min–max) in brackets.", "",
+          "| m | ef_construction | build s | index MB | ef_search | iterative scan | index recall@40 | unfiltered | "
+          "queries < 0.5 | p95 ms | doc recall@5 |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for (m, efc, ef, mode), rows in groups.items():
+        md.append(f"| {m} | {efc} | {rng(rows, 'build_s', '{:.1f}')} | {rng(rows, 'size_mb', '{:.0f}')} | {ef} | {mode} | "
+                  f"{rng(rows, 'index_recall')} | {rng(rows, 'index_recall_unfiltered')} | "
+                  f"{rng(rows, 'queries_below_0_5', '{:.1f}')} | {rng(rows, 'p95_ms', '{:.1f}')} | "
+                  f"{rng(rows, 'doc_recall_at_5')} |")
+    return "\n".join(md) + "\n"
+
+
+# ----------------------------------------------------------------------------- paraphrased questions
+def run_paraphrase(log: Callable[[str], None] = print) -> dict:
+    """Retrieval on questions that describe the document instead of naming it (eval/paraphrase.jsonl), next to
+    the gate set: hybrid, vector-only through the index, vector-only exact, and keyword-only."""
+    from docassist.evaluation.metrics import ANSWERABLE, mrr, recall_at, unique_docs
+    from docassist.evaluation.runner import load_questions
+    from docassist.retrieval.search import search
+
+    s = get_settings()
+    sets = {"paraphrased (no identifier)": load_questions(s.eval_dir / "paraphrase.jsonl"),
+            "gate set (names an identifier)": [q for q in load_questions() if q["type"] in ANSWERABLE]}
+    modes = {"hybrid (production)": dict(hybrid=True), "vector only, HNSW index": dict(hybrid=False),
+             "vector only, exact": dict(hybrid=False, exact=True), "keyword only": dict(hybrid=True, vector=False)}
+    out = {"rows": [], "per_question": {}, "ef_search": s.hnsw_ef_search}
+    for set_name, items in sets.items():
+        for mode, kw in modes.items():
+            s.exact_search = kw.get("exact", False)
+            r5, rr = [], []
+            for q in items:
+                hits = search(q["user"], q["question"], hybrid=kw["hybrid"], vector=kw.get("vector", True)).hits
+                ranked = unique_docs([h.doc_id for h in hits])
+                r5.append(recall_at(ranked, q["expected_doc_ids"], 5))
+                rr.append(mrr(ranked, q["expected_doc_ids"]))
+                if set_name.startswith("paraphrased"):
+                    out["per_question"].setdefault(q["id"], {"kind": q.get("paraphrase_kind")})[mode] = r5[-1]
+            s.exact_search = False
+            row = {"set": set_name, "mode": mode, "n": len(items), "recall_at_5": round(sum(r5) / len(r5), 3),
+                   "mrr": round(sum(rr) / len(rr), 3)}
+            out["rows"].append(row)
+            log(f"{set_name} | {mode}: recall@5 {row['recall_at_5']} MRR {row['mrr']}")
+    kinds: dict[str, dict[str, list[float]]] = {}
+    for v in out["per_question"].values():
+        for mode in modes:
+            kinds.setdefault(v["kind"], {}).setdefault(mode, []).append(v[mode])
+    out["by_kind"] = {k: {m: round(sum(x) / len(x), 3) for m, x in d.items()} for k, d in kinds.items()}
+    (_out_dir() / "paraphrase.json").write_text(json.dumps(out, indent=1))
+    return out

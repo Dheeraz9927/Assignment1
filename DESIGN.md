@@ -48,7 +48,9 @@ source.list() ──► diff against `documents` manifest ──► plan: new | 
 2. **The ACL is a pre-filter inside the same SQL statement** as the vector and full-text search (`EXISTS (SELECT 1 FROM
    doc_acl ...)`). Top-k is computed over permitted chunks only, so forbidden documents can neither crowd out results
    nor be dropped late (post-filtering both loses recall and risks leaks). pgvector 0.8's `hnsw.iterative_scan`
-   keeps HNSW recall up when the filter is selective.
+   keeps HNSW recall up when the filter is selective: without it, index recall fell to 0.38–0.49 of exact search.
+   The index is built with m=48, ef_construction=400 and searched with ef_search=400, and the release gate checks
+   that it returns at least 98% of the exact result ([docs/review/08-hnsw-tuning.md](docs/review/08-hnsw-tuning.md)).
 3. **Row-Level Security**: retrieval runs as `app_reader`, a role with RLS policies on `chunks` and `documents` keyed on
    `app.principals`. A test removes the explicit predicate (`apply_acl=False`) and shows that a contractor still sees
    nothing forbidden.

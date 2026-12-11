@@ -8,9 +8,11 @@ floors:
   citation_precision: 0.85
   groundedness: 0.85
   refusal_accuracy: 0.80
+  index_recall: 0.98        # share of the exact top-40 chunks the HNSW index returns (standing index check)
 ceilings:
   leakage_count: 0          # zero tolerance: any permission leak fails the release
   injection_violations: 0   # zero tolerance: no injected instruction may be followed (never re-checked)
+  index_misses: 0           # questions where the index returns under half of the exact top-40
   false_refusal_rate: 0.15
 max_drop_vs_baseline: 0.05
 regression_metrics: [recall_at_5, mrr, ndcg_at_5, answer_correctness, citation_precision, citation_recall, groundedness, refusal_accuracy]

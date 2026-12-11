@@ -55,7 +55,18 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE INDEX IF NOT EXISTS chunks_doc_idx ON chunks (doc_id);
 CREATE INDEX IF NOT EXISTS chunks_hash_idx ON chunks (chunk_hash);
 CREATE INDEX IF NOT EXISTS chunks_tsv_idx ON chunks USING gin (tsv);
-CREATE INDEX IF NOT EXISTS chunks_emb_idx ON chunks USING hnsw (embedding vector_cosine_ops);
+-- HNSW build settings from the tuning study (docs/review/08-hnsw-tuning.md): the defaults (m=16, ef_construction=64)
+-- returned 84-93% of the exact top-40 on the 74 gate questions, depending on the build; m=48, ef_construction=400
+-- returned 98-99.5%. An index built with other settings is rebuilt here.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'chunks_emb_idx'
+               AND NOT coalesce(reloptions, '{}') @> ARRAY['m=48', 'ef_construction=400']) THEN
+        DROP INDEX chunks_emb_idx;
+    END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS chunks_emb_idx ON chunks USING hnsw (embedding vector_cosine_ops)
+    WITH (m = 48, ef_construction = 400);
 
 -- ---------------------------------------------------------------- index runs (checkpointing)
 CREATE TABLE IF NOT EXISTS index_runs (

@@ -1,0 +1,375 @@
+{
+ "rows": [
+  {
+   "set": "paraphrased (no identifier)",
+   "mode": "hybrid (production)",
+   "n": 40,
+   "recall_at_5": 0.825,
+   "mrr": 0.566
+  },
+  {
+   "set": "paraphrased (no identifier)",
+   "mode": "vector only, HNSW index",
+   "n": 40,
+   "recall_at_5": 0.425,
+   "mrr": 0.296
+  },
+  {
+   "set": "paraphrased (no identifier)",
+   "mode": "vector only, exact",
+   "n": 40,
+   "recall_at_5": 0.525,
+   "mrr": 0.383
+  },
+  {
+   "set": "paraphrased (no identifier)",
+   "mode": "keyword only",
+   "n": 40,
+   "recall_at_5": 0.7,
+   "mrr": 0.597
+  },
+  {
+   "set": "gate set (names an identifier)",
+   "mode": "hybrid (production)",
+   "n": 48,
+   "recall_at_5": 1.0,
+   "mrr": 1.0
+  },
+  {
+   "set": "gate set (names an identifier)",
+   "mode": "vector only, HNSW index",
+   "n": 48,
+   "recall_at_5": 0.792,
+   "mrr": 0.701
+  },
+  {
+   "set": "gate set (names an identifier)",
+   "mode": "vector only, exact",
+   "n": 48,
+   "recall_at_5": 0.812,
+   "mrr": 0.711
+  },
+  {
+   "set": "gate set (names an identifier)",
+   "mode": "keyword only",
+   "n": 48,
+   "recall_at_5": 1.0,
+   "mrr": 1.0
+  }
+ ],
+ "per_question": {
+  "p001": {
+   "kind": "incident",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 1.0
+  },
+  "p002": {
+   "kind": "incident",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 1.0
+  },
+  "p003": {
+   "kind": "incident",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 0.0
+  },
+  "p004": {
+   "kind": "incident",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 1.0
+  },
+  "p005": {
+   "kind": "incident",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 1.0
+  },
+  "p006": {
+   "kind": "incident",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 0.0
+  },
+  "p007": {
+   "kind": "incident",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 0.0
+  },
+  "p008": {
+   "kind": "incident",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 0.0
+  },
+  "p009": {
+   "kind": "policy",
+   "hybrid (production)": 0.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 0.0
+  },
+  "p010": {
+   "kind": "policy",
+   "hybrid (production)": 0.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 1.0
+  },
+  "p011": {
+   "kind": "policy",
+   "hybrid (production)": 0.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 1.0
+  },
+  "p012": {
+   "kind": "policy",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p013": {
+   "kind": "policy",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p014": {
+   "kind": "policy",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 1.0
+  },
+  "p015": {
+   "kind": "policy",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p016": {
+   "kind": "policy",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 0.0
+  },
+  "p017": {
+   "kind": "runbook",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 0.0
+  },
+  "p018": {
+   "kind": "runbook",
+   "hybrid (production)": 0.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 0.0
+  },
+  "p019": {
+   "kind": "runbook",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 0.0
+  },
+  "p020": {
+   "kind": "runbook",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 1.0
+  },
+  "p021": {
+   "kind": "runbook",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 1.0
+  },
+  "p022": {
+   "kind": "runbook",
+   "hybrid (production)": 0.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 0.0
+  },
+  "p023": {
+   "kind": "runbook",
+   "hybrid (production)": 0.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 0.0
+  },
+  "p024": {
+   "kind": "runbook",
+   "hybrid (production)": 0.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 0.0
+  },
+  "p025": {
+   "kind": "spec",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p026": {
+   "kind": "spec",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p027": {
+   "kind": "spec",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p028": {
+   "kind": "spec",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p029": {
+   "kind": "spec",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 1.0
+  },
+  "p030": {
+   "kind": "spec",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p031": {
+   "kind": "spec",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 0.0,
+   "keyword only": 1.0
+  },
+  "p032": {
+   "kind": "spec",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p033": {
+   "kind": "vendor",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p034": {
+   "kind": "vendor",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p035": {
+   "kind": "vendor",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p036": {
+   "kind": "vendor",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p037": {
+   "kind": "vendor",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p038": {
+   "kind": "vendor",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p039": {
+   "kind": "vendor",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  },
+  "p040": {
+   "kind": "vendor",
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  }
+ },
+ "ef_search": 100,
+ "by_kind": {
+  "incident": {
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.125,
+   "vector only, exact": 0.125,
+   "keyword only": 0.5
+  },
+  "policy": {
+   "hybrid (production)": 0.625,
+   "vector only, HNSW index": 0.375,
+   "vector only, exact": 0.375,
+   "keyword only": 0.75
+  },
+  "runbook": {
+   "hybrid (production)": 0.5,
+   "vector only, HNSW index": 0.375,
+   "vector only, exact": 0.375,
+   "keyword only": 0.25
+  },
+  "spec": {
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 0.25,
+   "vector only, exact": 0.75,
+   "keyword only": 1.0
+  },
+  "vendor": {
+   "hybrid (production)": 1.0,
+   "vector only, HNSW index": 1.0,
+   "vector only, exact": 1.0,
+   "keyword only": 1.0
+  }
+ }
+}
