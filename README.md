@@ -178,7 +178,7 @@ identity on pooled connections (tested through PgBouncer), run-to-run noise in t
 cost over 1,000 questions, prompt injection through retrieved documents, a cost check on model-written SQL,
 HNSW index tuning with a standing index check in the gate, questions without identifiers, a model-based
 injection screen compared with the rules, an attacker model that rewrites injections until they get through,
-and finding where the money went when the bill doubles.
+finding where the money went when the bill doubles, and plans for Power BI incremental refresh and BigQuery to ADLS Gen2.
 
 ## Repository layout
 
