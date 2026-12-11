@@ -232,6 +232,15 @@ def injection(runs: int = 3) -> None:
 
 
 @app.command()
+def querycost(repeats: int = 5) -> None:
+    """Calibrate the SQL guard's cost limit: planner estimate vs measured time for typical model-written SQL."""
+    from docassist.evaluation.studies import run_query_cost
+
+    out = run_query_cost(repeats, log=lambda m: typer.echo(m, err=True))
+    _print({k: out[k] for k in ("limit", "slowest_allowed_ms", "fastest_refused_ms")})
+
+
+@app.command()
 def load(rates: str = typer.Option("0.5,1,1.5,2", help="offered questions per second, comma-separated"),
          per_rate: int = 120) -> None:
     """Open-loop load test: Poisson arrivals at each rate; p50/p95 latency including queueing."""

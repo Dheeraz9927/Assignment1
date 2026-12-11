@@ -142,6 +142,12 @@ def agent_scoped_conn(sql_roles: list[str], timeout_ms: int):
                        local=("SET LOCAL search_path = biz", f"SET LOCAL statement_timeout = {int(timeout_ms)}"))
 
 
+def planner_conn():
+    """Pooled agent_planner transaction for the SQL cost check (EXPLAIN only; see schema.sql)."""
+    return scoped_conn(get_settings().planner_url, {}, vector=False,
+                       local=("SET LOCAL search_path = biz", "SET LOCAL statement_timeout = 2000"))
+
+
 def agent_conn() -> psycopg.Connection:
     """A plain (unpooled) agent_ro connection, used by tests that bypass the guard on purpose."""
     return _connect(get_settings().agent_url, vector=False)

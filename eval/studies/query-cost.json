@@ -1,0 +1,168 @@
+{
+ "limit": 50000.0,
+ "repeats": 5,
+ "rows": [
+  {
+   "query": "lookup by key",
+   "estimated_cost": 10,
+   "scans": {
+    "invoice_lines": 1
+   },
+   "planner_total": 10,
+   "estimated_cost_under_rls": 10,
+   "rows": 101,
+   "median_ms": 0.3,
+   "max_ms": 0.7,
+   "refused": false
+  },
+  {
+   "query": "small table aggregate",
+   "estimated_cost": 18,
+   "scans": {
+    "invoices": 1
+   },
+   "planner_total": 18,
+   "estimated_cost_under_rls": 20,
+   "rows": 3,
+   "median_ms": 0.4,
+   "max_ms": 0.5,
+   "refused": false
+  },
+  {
+   "query": "join + aggregate",
+   "estimated_cost": 27,
+   "scans": {
+    "invoices": 1,
+    "customers": 1
+   },
+   "planner_total": 27,
+   "estimated_cost_under_rls": 25,
+   "rows": 150,
+   "median_ms": 2.1,
+   "max_ms": 2.3,
+   "refused": false
+  },
+  {
+   "query": "one pass over lines",
+   "estimated_cost": 1641,
+   "scans": {
+    "invoice_lines": 1
+   },
+   "planner_total": 1641,
+   "estimated_cost_under_rls": 1497,
+   "rows": 40,
+   "median_ms": 21.0,
+   "max_ms": 25.2,
+   "refused": false
+  },
+  {
+   "query": "lines joined to invoices",
+   "estimated_cost": 1852,
+   "scans": {
+    "invoice_lines": 1,
+    "invoices": 1
+   },
+   "planner_total": 1852,
+   "estimated_cost_under_rls": 102,
+   "rows": 10,
+   "median_ms": 24.3,
+   "max_ms": 25.6,
+   "refused": false
+  },
+  {
+   "query": "window functions, read once",
+   "estimated_cost": 7792,
+   "scans": {
+    "invoice_lines": 1
+   },
+   "planner_total": 7792,
+   "estimated_cost_under_rls": 1556,
+   "rows": 23239,
+   "median_ms": 78.7,
+   "max_ms": 84.6,
+   "refused": false
+  },
+  {
+   "query": "GROUP BY subquery joined back (read twice)",
+   "estimated_cost": 4931,
+   "scans": {
+    "invoice_lines": 2
+   },
+   "planner_total": 4931,
+   "estimated_cost_under_rls": 2999,
+   "rows": 23239,
+   "median_ms": 52.0,
+   "max_ms": 56.0,
+   "refused": false
+  },
+  {
+   "query": "written by the agent model (qwen2.5:3b)",
+   "estimated_cost": 153019,
+   "scans": {
+    "invoice_lines": 2,
+    "invoices": 1
+   },
+   "planner_total": 1439,
+   "estimated_cost_under_rls": 3697,
+   "rows": 6323,
+   "median_ms": 406.1,
+   "max_ms": 419.7,
+   "refused": true
+  },
+  {
+   "query": "one correlated subquery",
+   "estimated_cost": 815405,
+   "scans": {
+    "invoice_lines": 2
+   },
+   "planner_total": 611886,
+   "estimated_cost_under_rls": 614822,
+   "rows": 23239,
+   "median_ms": 1548.2,
+   "max_ms": 1680.6,
+   "refused": true
+  },
+  {
+   "query": "nested: two correlated subqueries + IN (read 4 times)",
+   "estimated_cost": 1205412,
+   "scans": {
+    "invoice_lines": 4
+   },
+   "planner_total": 1203414,
+   "estimated_cost_under_rls": 216853,
+   "rows": 23239,
+   "median_ms": 1773.2,
+   "max_ms": 1986.3,
+   "refused": true
+  },
+  {
+   "query": "correlated on an unindexed column",
+   "estimated_cost": 4572442,
+   "scans": {
+    "invoice_lines": 2
+   },
+   "planner_total": 3429353,
+   "estimated_cost_under_rls": 4726541,
+   "rows": 1436,
+   "median_ms": 4586.7,
+   "max_ms": 4625.1,
+   "refused": true
+  },
+  {
+   "query": "self-join on product (row explosion)",
+   "estimated_cost": 10900,
+   "scans": {
+    "invoice_lines": 2
+   },
+   "planner_total": 10900,
+   "estimated_cost_under_rls": 341,
+   "rows": 40,
+   "median_ms": 25.4,
+   "max_ms": 25.9,
+   "refused": false
+  }
+ ],
+ "slowest_allowed_ms": 84.6,
+ "fastest_refused_ms": 406.1,
+ "invoice_lines_rows": 59975
+}

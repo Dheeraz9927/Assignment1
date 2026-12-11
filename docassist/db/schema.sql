@@ -149,6 +149,17 @@ CREATE TABLE IF NOT EXISTS biz.invoices (
     issued_on   date NOT NULL,
     due_on      date NOT NULL
 );
+-- Line items: the one large business table (about 60k rows), filled in SQL by load_business from the invoices,
+-- deterministically. discount is NULL on a quarter of the lines; the same product often repeats on an invoice.
+CREATE TABLE IF NOT EXISTS biz.invoice_lines (
+    line_id     int PRIMARY KEY,
+    invoice_id  int NOT NULL REFERENCES biz.invoices(invoice_id),
+    product     text NOT NULL,
+    quantity    int NOT NULL,
+    unit_price  numeric(10,2) NOT NULL,
+    discount    numeric(4,2)                 -- NULL = no discount agreed
+);
+CREATE INDEX IF NOT EXISTS invoice_lines_invoice_idx ON biz.invoice_lines (invoice_id);
 
 -- ---------------------------------------------------------------- roles (local dev passwords; synthetic data only)
 DO $$
@@ -158,6 +169,9 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agent_ro') THEN
         CREATE ROLE agent_ro LOGIN PASSWORD 'agent_ro_dev';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agent_planner') THEN
+        CREATE ROLE agent_planner LOGIN PASSWORD 'agent_planner_dev' BYPASSRLS;
     END IF;
 END $$;
 
@@ -171,6 +185,16 @@ GRANT USAGE ON SCHEMA biz TO agent_ro;
 GRANT SELECT ON ALL TABLES IN SCHEMA biz TO agent_ro;
 ALTER ROLE agent_ro SET default_transaction_read_only = on;
 ALTER ROLE agent_ro SET statement_timeout = '5s';
+
+-- agent_planner: only ever sends "EXPLAIN <validated SELECT>" as one prepared statement, so it plans and never
+-- executes. It bypasses RLS because the policies depend on a per-request setting the planner cannot evaluate: it
+-- gives them a default 0.5% selectivity and underestimates a query's cost about 100x. RLS only removes rows, so
+-- the full-table estimate is an upper bound. EXPLAIN needs SELECT on the tables it plans.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM agent_planner;
+GRANT USAGE ON SCHEMA biz TO agent_planner;
+GRANT SELECT ON ALL TABLES IN SCHEMA biz TO agent_planner;
+ALTER ROLE agent_planner SET default_transaction_read_only = on;
+ALTER ROLE agent_planner SET statement_timeout = '2s';
 
 -- The end user reaches Postgres as a transaction-local setting (app.principals / app.sql_roles) that the
 -- application sets with SET LOCAL. set_config() is executable by PUBLIC by default, which would let any SELECT
@@ -201,6 +225,7 @@ CREATE POLICY documents_acl ON documents FOR SELECT TO app_reader USING (
 ALTER TABLE biz.salaries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE biz.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE biz.customers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE biz.invoice_lines ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS salaries_roles ON biz.salaries;
 CREATE POLICY salaries_roles ON biz.salaries FOR SELECT TO agent_ro USING (
     string_to_array(current_setting('app.sql_roles', true), ',') && ARRAY['hr','leadership']);
@@ -209,4 +234,7 @@ CREATE POLICY invoices_roles ON biz.invoices FOR SELECT TO agent_ro USING (
     string_to_array(current_setting('app.sql_roles', true), ',') && ARRAY['finance','sales','leadership']);
 DROP POLICY IF EXISTS customers_roles ON biz.customers;
 CREATE POLICY customers_roles ON biz.customers FOR SELECT TO agent_ro USING (
+    string_to_array(current_setting('app.sql_roles', true), ',') && ARRAY['finance','sales','leadership']);
+DROP POLICY IF EXISTS invoice_lines_roles ON biz.invoice_lines;
+CREATE POLICY invoice_lines_roles ON biz.invoice_lines FOR SELECT TO agent_ro USING (
     string_to_array(current_setting('app.sql_roles', true), ',') && ARRAY['finance','sales','leadership']);

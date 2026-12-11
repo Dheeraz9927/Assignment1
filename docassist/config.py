@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     reader_password: str = "app_reader_dev"
     agent_user: str = "agent_ro"
     agent_password: str = "agent_ro_dev"
+    # Plans the agent's SQL for the cost check (EXPLAIN only, never executes). Bypasses RLS so the planner sees
+    # real table sizes: RLS predicates depend on a per-request setting and get a 0.5% default selectivity.
+    planner_user: str = "agent_planner"
+    planner_password: str = "agent_planner_dev"
 
     data_dir: Path = ROOT / "data"
     cache_dir: Path = ROOT / ".cache"
@@ -79,6 +83,7 @@ class Settings(BaseSettings):
     agent_max_steps: int = 6
     sql_row_limit: int = 200
     sql_timeout_ms: int = 3000
+    sql_max_cost: float = 50_000  # planner cost units; 0 = off. Calibration: docs/review/07-query-cost-guard.md
 
     @property
     def corpus_dir(self) -> Path:
@@ -103,6 +108,10 @@ class Settings(BaseSettings):
     @property
     def agent_url(self) -> str:
         return self.role_url(self.agent_user, self.agent_password)
+
+    @property
+    def planner_url(self) -> str:
+        return self.role_url(self.planner_user, self.planner_password)
 
 
 @lru_cache

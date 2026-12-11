@@ -304,8 +304,11 @@ The agent loop is Ollama tool calling (`qwen2.5:3b`) with a 6-step limit and two
 3. **The database role `agent_ro`:**
    - SELECT grants on `biz` only, no access to `public`;
    - `default_transaction_read_only = on`, an explicit `READ ONLY` transaction, and a statement timeout.
-4. **RLS on sensitive tables** (`salaries`, `invoices`, `customers`), keyed on the caller's SQL roles. These are set by
-   the tool, never by the model.
+4. **RLS on sensitive tables** (`salaries`, `invoices`, `customers`, `invoice_lines`), keyed on the caller's SQL
+   roles. These are set by the tool, never by the model.
+5. **Cost check:** before the query runs, `EXPLAIN` (planned, not executed, as a planning-only role without RLS so the
+   planner sees real table sizes) must estimate it under `sql_max_cost`. Correlated subqueries are charged per row they
+   run for. See [docs/review/07-query-cost-guard.md](docs/review/07-query-cost-guard.md).
 
 **Refusals are decided by code:**
 - A request guard refuses imperative write requests ("delete ...", "update ...") before any model call.
@@ -328,7 +331,7 @@ nor read outside `biz`.
 **What breaks first at 10x?** (10x rows, or 10x users and sessions)
 - **Query cost.** Model-written SQL over 10x more rows hits the 3 s statement timeout first, typically unindexed
   joins and aggregations over `invoices`. Fix:
-  - an `EXPLAIN` cost check before execution;
+  - an `EXPLAIN` cost check before execution (done: layer 5 above);
   - indexes on the join keys;
   - curated summary views for common questions.
 - **Context size** comes next: wide results are already truncated by the row limit and a 6 KB cap per tool result.

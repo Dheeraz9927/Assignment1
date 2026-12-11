@@ -84,13 +84,34 @@ def load_business() -> dict:
     data = json.loads((s.data_dir / "business.json").read_text())
     order = ["employees", "salaries", "projects", "customers", "invoices"]
     with owner_conn() as conn, conn.cursor() as cur:
-        cur.execute("TRUNCATE biz.invoices, biz.customers, biz.projects, biz.salaries, biz.employees")
+        cur.execute("TRUNCATE biz.invoice_lines, biz.invoices, biz.customers, biz.projects, biz.salaries, "
+                    "biz.employees")
         for t in order:
             rows = data[t]
             cols = list(rows[0].keys())
             cur.executemany(f"INSERT INTO biz.{t} ({','.join(cols)}) VALUES ({','.join(['%s'] * len(cols))})",
                             [tuple(r[c] for c in cols) for r in rows])
-    return {t: len(data[t]) for t in order}
+        cur.execute(INVOICE_LINES_SQL)
+        lines = cur.rowcount
+        cur.execute("ANALYZE biz.employees, biz.salaries, biz.projects, biz.customers, biz.invoices, "
+                    "biz.invoice_lines")  # the SQL guard's cost check reads the planner's estimates
+    return {t: len(data[t]) for t in order} | {"invoice_lines": lines}
+
+
+# Line items for every invoice, derived arithmetically from the ids: no random draws, so the seeded business data
+# and every eval question stay as they were. 40-110 lines per invoice (about 60k rows), 40 products, a NULL discount
+# on every fourth line, and many lines that repeat the same product and quantity on one invoice (duplicates).
+INVOICE_LINES_SQL = """
+INSERT INTO biz.invoice_lines (line_id, invoice_id, product, quantity, unit_price, discount)
+SELECT row_number() OVER (ORDER BY i.invoice_id, g.n),
+       i.invoice_id,
+       'P-' || lpad(((i.invoice_id * 7 + g.n * 13) % 40)::text, 2, '0'),
+       1 + (i.invoice_id + g.n * 3) % 6,
+       (5 + ((i.invoice_id * 31 + g.n * 17) % 40) * 2.5)::numeric(10,2),
+       CASE WHEN (i.invoice_id + g.n) % 4 = 0 THEN NULL ELSE (((i.invoice_id + g.n) % 3) * 0.05)::numeric(4,2) END
+FROM biz.invoices i
+CROSS JOIN LATERAL generate_series(1, 40 + (i.invoice_id * 37) % 71) AS g(n)
+"""
 
 
 # ----------------------------------------------------------------------------- planning

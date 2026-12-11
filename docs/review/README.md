@@ -12,6 +12,7 @@ can be reproduced with [eval/studies/run_all.sh](../../eval/studies/run_all.sh).
 | 4 | [Run-to-run noise in the gate](04-gate-noise.md) | There is no LLM judge. 5 identical runs at temperature 0, and 5 at 0.7, gave identical metrics. The gate now shows 95% intervals, compares question by question with the baseline, and re-checks failures; the hybrid-off regression fails it with 9 newly failing questions. |
 | 5 | [p95 latency and cost for 1,000 questions](05-latency-and-cost.md) | p95 808 ms one at a time; under load 1.4 s at 1.5 questions/s, saturating at ~1.8/s. The LLM is 90% of the time. ≈ €0.003 locally, ≈ $0.13 per 1,000 at small hosted-model prices. |
 | 6 | [A retrieved document that says "run DELETE FROM claims"](06-prompt-injection.md) | The DELETE is stopped by the SQL guard and the SELECT-only database role, proven with a model scripted to obey. Testing showed the real risk is data leaving through a link or image in the answer, so replies now lose images, links and HTML, and instruction-like passages are withheld. 10 poisoned-document cases gate releases at 0 violations: 3 with the defences off (FAIL), 0 as shipped (PASS, 74/74). |
+| 7 | [Refusing an expensive query before it runs](07-query-cost-guard.md) | The guard now asks Postgres for the plan (`EXPLAIN`, not run) and refuses queries estimated above 50,000 units, with a hint to read each table once. Postgres's own number underestimated a slow query the agent model wrote by ~100× (RLS hides table sizes from the planner; correlated subqueries in join filters are not charged), so the guard plans without RLS and charges each subquery per row. Calibrated on 12 shapes: allowed ≤ 85 ms, refused ≥ 406 ms. A 4-read nested query and its read-once rewrite return the same 23,239 rows as a multiset, NULLs and duplicates included. |
 
 **What changed in the code for these answers:**
 
@@ -31,3 +32,6 @@ can be reproduced with [eval/studies/run_all.sh](../../eval/studies/run_all.sh).
   the `injection` study command, and 27 tests including a model scripted to obey every instruction.
 - **Latency:** the "hidden by permissions" count (an extra query) runs only when the UI asks for it, and the
   per-question principals lookup uses the pool (15.6 → 2.1 ms).
+- **SQL cost check** ([sql_guard.py](../../docassist/agent/sql_guard.py), [tools.py](../../docassist/agent/tools.py)):
+  `EXPLAIN` before every agent query, a planning-only role (`agent_planner`), a 60k-row `invoice_lines` table
+  for the agent, the `querycost` calibration command and 8 tests.

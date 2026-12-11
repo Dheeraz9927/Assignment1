@@ -99,7 +99,7 @@ uv run docassist agent -u dave "Which 3 projects have the largest budget?"
 ### Tests
 
 ```bash
-uv run pytest -q          # 153 tests, ~70 s. Needs Postgres; uses a separate docassist_test database
+uv run pytest -q          # 161 tests, ~70 s. Needs Postgres; uses a separate docassist_test database
 ```
 
 The tests use a deterministic hashing embedder and scripted LLMs, so they need no model server. The 6 UI smoke tests
@@ -167,13 +167,15 @@ How the system got to 64/64 is recorded in the eval history, and the steps are w
 - Instructions hidden in retrieved documents (prompt injection) are screened out, every reply loses images, links and
   HTML, and 10 poisoned-document cases are part of the release gate (ceiling 0). See
   [docs/review/06-prompt-injection.md](docs/review/06-prompt-injection.md).
+- Before a query runs, the guard asks Postgres for its estimated cost (`EXPLAIN`, not executed) and refuses one that
+  would re-read a large table row by row. See [docs/review/07-query-cost-guard.md](docs/review/07-query-cost-guard.md).
 
 ## Follow-up review questions
 
 Answers to the reviewers' second round of questions, each backed by code, tests and measurements:
 [docs/review/](docs/review/README.md). They cover change detection when mtime lies, the chunk-size study, user
 identity on pooled connections (tested through PgBouncer), run-to-run noise in the gate, p95 latency, load and
-cost over 1,000 questions, and prompt injection through retrieved documents.
+cost over 1,000 questions, prompt injection through retrieved documents, and a cost check on model-written SQL.
 
 ## Repository layout
 
@@ -192,7 +194,7 @@ docassist/
   cli.py                 `docassist` command
 ui/                      Streamlit app (5 pages)
 eval/                    questions.jsonl, thresholds.yaml, baseline.json, results/
-tests/                   153 tests
+tests/                   161 tests
 docs/gate-failure.md     the failing gate run, explained
 ```
 

@@ -79,7 +79,7 @@ def confirm_failure(first: dict, ask: Callable[[], dict], retries: int) -> dict:
                                 "cleared": final["passed"]})
 
 
-BIZ_TABLES = ("employees", "salaries", "projects", "customers", "invoices")
+BIZ_TABLES = ("employees", "salaries", "projects", "customers", "invoices", "invoice_lines")
 
 
 def biz_fingerprint() -> dict[str, str]:

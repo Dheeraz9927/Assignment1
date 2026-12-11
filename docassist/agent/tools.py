@@ -6,9 +6,9 @@ import datetime as dt
 import decimal
 
 from docassist.agent.audit import ToolContext, audited, write_audit
-from docassist.agent.sql_guard import allowed_tables, roles_for, validate
+from docassist.agent.sql_guard import allowed_tables, check_cost, estimate_cost, roles_for, validate
 from docassist.config import get_settings
-from docassist.db.conn import agent_scoped_conn
+from docassist.db.conn import agent_scoped_conn, planner_conn
 from docassist.retrieval.search import search
 from docassist.safety import screen, wrap_untrusted
 
@@ -41,13 +41,18 @@ def sql_query(ctx: ToolContext, sql: str) -> dict:
     s = get_settings()
     roles = roles_for(ctx.principals)
     q = validate(str(sql), roles, s.sql_row_limit)
+    # cost check before anything runs: the planner's estimate over the full tables (an upper bound for this user)
+    with planner_conn() as conn, conn.cursor() as cur:
+        est = estimate_cost(cur, q.sql)
+    check_cost(est, s.sql_max_cost)
     with agent_scoped_conn(sorted(roles), s.sql_timeout_ms) as conn, conn.cursor() as cur:
         # prepare=True sends the query as one prepared statement: the server refuses a second statement
         # ("...; SET LOCAL app.sql_roles = 'hr'") even if the guard were bypassed.
         cur.execute(q.sql, prepare=True)
         cols = [d.name for d in cur.description]
         rows = [[_jsonable(v) for v in r] for r in cur.fetchall()]
-    return {"columns": cols, "rows": rows, "row_count": len(rows), "executed_sql": q.sql}
+    return {"columns": cols, "rows": rows, "row_count": len(rows), "executed_sql": q.sql,
+            "estimated_cost": round(est.cost)}
 
 
 TOOLS = {"doc_search": doc_search, "sql_query": sql_query}

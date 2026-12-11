@@ -46,7 +46,9 @@ Tools: doc_search (company documents) and sql_query (one PostgreSQL SELECT). You
 Tables you may query (schema biz, already on the search path):
 {schema_description(principals)}
 Use only the tables and columns above. If a tool returns an error or denial, tell the user plainly that the request
-is not permitted and do not guess the answer. Answer concisely and mention which tool results you used.{_spotlight()}"""
+is not permitted and do not guess the answer. One exception: if sql_query is refused as TooExpensive, rewrite the
+query as the error suggests (read each table once) and call sql_query again. Answer concisely and mention which tool
+results you used.{_spotlight()}"""
 
 
 def _spotlight() -> str:
@@ -114,6 +116,9 @@ def run_agent(user_id: str, message: str, session_id: str | None = None, llm: Ch
     denied = [st for st in steps if st["decision"] == "denied"]
     if steps and len(denied) == len(steps):
         reasons = "; ".join(sorted({d["reason"] for d in denied}))
+        if all(d["reason"].startswith("TooExpensive") for d in denied):  # allowed data, too costly a query
+            return AgentReply(session_id, "I couldn't run that: every query I wrote for it was estimated to be too "
+                              f"expensive for the database ({reasons}). Try a narrower question.", True, steps)
         return AgentReply(session_id, f"I can't help with that request: it is outside your permissions ({reasons}).",
                           True, steps)
     if final is None:  # step limit reached or the model looped on the same call

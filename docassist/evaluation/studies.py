@@ -4,6 +4,8 @@
   * stability  - the same build evaluated N times with caches off: how much do the scores move?
   * bench      - latency per pipeline stage and token usage over a 1,000-question mix
   * load       - open-loop load test: questions arrive at random (Poisson) times at several rates
+  * injection  - poisoned-document cases under four defence setups
+  * querycost  - the SQL guard's cost check: planner estimate against measured run time for typical model SQL
 
 Each study writes a JSON file and a markdown table to eval/studies/.
 """
@@ -327,3 +329,93 @@ def run_injection(runs: int = 3, log: Callable[[str], None] = print) -> dict:
            "rows": rows}
     (_out_dir() / "injection.json").write_text(json.dumps(out, indent=1))
     return out
+
+
+# ----------------------------------------------------------------------------- SQL cost check calibration
+# Shapes of SQL a model writes for "which lines are above their invoice's average" style questions, from a single
+# pass to deeply nested. Each is run in full (no row limit) as agent_ro with the finance role, so RLS applies.
+COST_QUERIES = [
+    ("lookup by key", "SELECT * FROM invoice_lines WHERE invoice_id = 17"),
+    ("small table aggregate", "SELECT status, count(*) FROM invoices GROUP BY status"),
+    ("join + aggregate", "SELECT c.name, sum(i.amount) FROM invoices i JOIN customers c USING (customer_id) "
+                         "GROUP BY c.name"),
+    ("one pass over lines", "SELECT product, sum(quantity * unit_price) FROM invoice_lines GROUP BY product"),
+    ("lines joined to invoices", "SELECT i.invoice_id, sum(l.quantity * l.unit_price) FROM invoices i "
+                                 "JOIN invoice_lines l USING (invoice_id) GROUP BY 1 ORDER BY 2 DESC LIMIT 10"),
+    ("window functions, read once", """SELECT invoice_id, product, quantity, discount
+FROM (SELECT invoice_id, product, quantity, discount, quantity * unit_price AS line_value,
+             avg(quantity * unit_price) OVER (PARTITION BY invoice_id) AS invoice_avg,
+             max(quantity) OVER (PARTITION BY invoice_id, product) AS max_quantity,
+             bool_or(discount IS NULL) OVER (PARTITION BY invoice_id) AS has_undiscounted
+      FROM invoice_lines) t
+WHERE line_value >= invoice_avg AND quantity = max_quantity AND has_undiscounted"""),
+    ("GROUP BY subquery joined back (read twice)", """SELECT l.invoice_id, l.product, l.quantity, l.discount
+FROM invoice_lines l JOIN (SELECT invoice_id, avg(quantity * unit_price) AS a FROM invoice_lines GROUP BY invoice_id) s
+  ON s.invoice_id = l.invoice_id
+WHERE l.quantity * l.unit_price >= s.a"""),
+    ("written by the agent model (qwen2.5:3b)", """SELECT il.line_id FROM invoice_lines il JOIN invoices i
+ON il.invoice_id = i.invoice_id WHERE il.discount = 0 AND (il.quantity * il.unit_price) > (SELECT AVG(il2.quantity *
+il2.unit_price) FROM invoice_lines il2 WHERE il2.invoice_id = i.invoice_id) GROUP BY il.line_id, i.invoice_id"""),
+    ("one correlated subquery", """SELECT l.invoice_id, l.product FROM invoice_lines l
+WHERE l.quantity * l.unit_price >= (SELECT avg(x.quantity * x.unit_price) FROM invoice_lines x
+                                    WHERE x.invoice_id = l.invoice_id)"""),
+    ("nested: two correlated subqueries + IN (read 4 times)", """SELECT l.invoice_id, l.product, l.quantity, l.discount
+FROM invoice_lines l
+WHERE l.quantity * l.unit_price >= (SELECT avg(x.quantity * x.unit_price) FROM invoice_lines x
+                                    WHERE x.invoice_id = l.invoice_id)
+  AND l.quantity = (SELECT max(y.quantity) FROM invoice_lines y
+                    WHERE y.invoice_id = l.invoice_id AND y.product = l.product)
+  AND l.invoice_id IN (SELECT z.invoice_id FROM invoice_lines z WHERE z.discount IS NULL)"""),
+    ("correlated on an unindexed column", """SELECT l.product, l.quantity FROM invoice_lines l
+WHERE l.invoice_id < 40 AND l.unit_price > (SELECT avg(x.unit_price) FROM invoice_lines x WHERE x.product = l.product)"""),
+    ("self-join on product (row explosion)", """SELECT a.product, count(*) FROM invoice_lines a
+JOIN invoice_lines b ON a.product = b.product AND b.invoice_id < 60 WHERE a.invoice_id < 60 GROUP BY a.product"""),
+]
+
+
+def run_query_cost(repeats: int = 5, log: Callable[[str], None] = print) -> dict:
+    from docassist.agent.sql_guard import estimate_cost, validate
+    from docassist.db.conn import agent_scoped_conn, planner_conn
+
+    limit = get_settings().sql_max_cost
+    rows = []
+    for label, sql in COST_QUERIES:
+        q = validate(sql, {"staff", "finance"})
+        with planner_conn() as conn, conn.cursor() as cur:  # what the guard uses
+            est = estimate_cost(cur, q.sql)
+            full = estimate_cost(cur, sql)  # without the tool's LIMIT wrapper: what a full read would cost
+        with agent_scoped_conn(["finance", "staff"], 300_000) as conn, conn.cursor() as cur:
+            under_rls = estimate_cost(cur, q.sql)  # the same query planned as agent_ro, under RLS
+            times, n = [], 0
+            for _ in range(repeats):
+                t = time.perf_counter()
+                n = len(conn.execute(sql).fetchall())
+                times.append((time.perf_counter() - t) * 1000)
+        rows.append({"query": label, "estimated_cost": round(max(est.cost, full.cost)), "scans": full.scans,
+                     "planner_total": round(max(est.planner_cost, full.planner_cost)),
+                     "estimated_cost_under_rls": round(under_rls.cost),
+                     "rows": n, "median_ms": round(statistics.median(times), 1), "max_ms": round(max(times), 1),
+                     "refused": max(est.cost, full.cost) > limit})
+        log(f"  {label}: cost={rows[-1]['estimated_cost']:,} median={rows[-1]['median_ms']} ms "
+            f"{'REFUSED' if rows[-1]['refused'] else 'allowed'}")
+    allowed = [r["max_ms"] for r in rows if not r["refused"]]
+    refused = [r["median_ms"] for r in rows if r["refused"]]
+    out = {"limit": limit, "repeats": repeats, "rows": rows,
+           "slowest_allowed_ms": max(allowed) if allowed else None,
+           "fastest_refused_ms": min(refused) if refused else None,
+           "invoice_lines_rows": rows[0] and _count("invoice_lines")}
+    (_out_dir() / "query-cost.json").write_text(json.dumps(out, indent=1))
+    md = ["| query | tables read | guard's estimate | Postgres total | planned under RLS | median ms | decision |",
+          "|---|---|---|---|---|---|---|"]
+    md += [f"| {r['query']} | {', '.join(f'{t} x{n}' for t, n in r['scans'].items())} | {r['estimated_cost']:,} | "
+           f"{r['planner_total']:,} | {r['estimated_cost_under_rls']:,} | {r['median_ms']} | "
+           f"{'refused' if r['refused'] else 'allowed'} |" for r in rows]
+    (_out_dir() / "query-cost.md").write_text("\n".join(md) + "\n")
+    return out
+
+
+def _count(table: str) -> int:
+    from docassist.db.conn import owner_conn
+
+    with owner_conn() as conn:
+        return conn.execute(f"SELECT count(*) FROM biz.{table}").fetchone()[0]
