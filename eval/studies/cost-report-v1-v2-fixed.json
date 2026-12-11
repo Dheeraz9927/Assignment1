@@ -1,0 +1,179 @@
+{
+ "a": {
+  "requests": 88,
+  "calls": 96,
+  "paid_calls": 68,
+  "cost": 0.0112908,
+  "calls_per_request": 1.0909090909090908,
+  "cache_share": 0.29166666666666663,
+  "prompt_tokens_per_call": 806.0441176470588,
+  "completion_tokens_per_call": 36.220588235294116,
+  "ref_cost_per_paid_call": 0.0001426389705882353,
+  "price_index": 1.1640660037424801,
+  "cost_per_request": 0.00012830454545454545,
+  "chunks_per_answer": 4.8875,
+  "agent_calls_per_request": {
+   "n": 8,
+   "mean": 2.0,
+   "max": 2
+  },
+  "by_path": {
+   "agent": {
+    "cost": 0.0031826999999999997,
+    "calls": 16,
+    "prompt_tokens": 7201,
+    "requests": 8
+   },
+   "ask": {
+    "cost": 0.0081081,
+    "calls": 80,
+    "prompt_tokens": 47610,
+    "requests": 80
+   }
+  },
+  "by_purpose": {
+   "agent_step": {
+    "cost": 0.0031826999999999997,
+    "calls": 16,
+    "prompt_tokens": 7201,
+    "requests": 8
+   },
+   "answer": {
+    "cost": 0.0081081,
+    "calls": 80,
+    "prompt_tokens": 47610,
+    "requests": 80
+   }
+  },
+  "by_model": {
+   "qwen2.5:3b": {
+    "cost": 0.0031826999999999997,
+    "calls": 16,
+    "prompt_tokens": 7201,
+    "requests": 8
+   },
+   "qwen2.5:1.5b": {
+    "cost": 0.0081081,
+    "calls": 80,
+    "prompt_tokens": 47610,
+    "requests": 80
+   }
+  }
+ },
+ "b": {
+  "requests": 97,
+  "calls": 106,
+  "paid_calls": 72,
+  "cost": 0.01186815,
+  "calls_per_request": 1.092783505154639,
+  "cache_share": 0.3207547169811321,
+  "prompt_tokens_per_call": 807.5555555555555,
+  "completion_tokens_per_call": 36.0,
+  "ref_cost_per_paid_call": 0.00014273333333333332,
+  "price_index": 1.154848785614199,
+  "cost_per_request": 0.0001223520618556701,
+  "chunks_per_answer": 4.875,
+  "agent_calls_per_request": {
+   "n": 9,
+   "mean": 2.0,
+   "max": 2
+  },
+  "by_path": {
+   "ask": {
+    "cost": 0.008685449999999999,
+    "calls": 88,
+    "prompt_tokens": 50943,
+    "requests": 88
+   },
+   "agent": {
+    "cost": 0.0031827,
+    "calls": 18,
+    "prompt_tokens": 7201,
+    "requests": 9
+   }
+  },
+  "by_purpose": {
+   "answer": {
+    "cost": 0.008685449999999999,
+    "calls": 88,
+    "prompt_tokens": 50943,
+    "requests": 88
+   },
+   "agent_step": {
+    "cost": 0.0031827,
+    "calls": 18,
+    "prompt_tokens": 7201,
+    "requests": 9
+   }
+  },
+  "by_model": {
+   "qwen2.5:1.5b": {
+    "cost": 0.008685449999999999,
+    "calls": 88,
+    "prompt_tokens": 50943,
+    "requests": 88
+   },
+   "qwen2.5:3b": {
+    "cost": 0.0031827,
+    "calls": 18,
+    "prompt_tokens": 7201,
+    "requests": 9
+   }
+  }
+ },
+ "compare": {
+  "cost_ratio": 1.051134552024657,
+  "factors": {
+   "requests": 1.1022727272727273,
+   "model calls per request": 1.0017182130584192,
+   "share of calls not served by the cache": 0.9589345172031075,
+   "tokens per paid call (at a fixed price)": 1.0006615495380322,
+   "model price mix": 0.9920818767160557
+  },
+  "log_shares": {
+   "requests": 1.9525557642254314,
+   "model calls per request": 0.03442420194166381,
+   "share of calls not served by the cache": -0.8408341529068316,
+   "tokens per paid call (at a fixed price)": 0.013261066723589418,
+   "model price mix": -0.15940687998385342
+  },
+  "breakdown": {
+   "path": {
+    "agent": {
+     "cost_a": 0.0031826999999999997,
+     "cost_b": 0.0031827,
+     "share_of_increase": 7.511576495959166e-16
+    },
+    "ask": {
+     "cost_a": 0.0081081,
+     "cost_b": 0.008685449999999999,
+     "share_of_increase": 1.0
+    }
+   },
+   "purpose": {
+    "agent_step": {
+     "cost_a": 0.0031826999999999997,
+     "cost_b": 0.0031827,
+     "share_of_increase": 7.511576495959166e-16
+    },
+    "answer": {
+     "cost_a": 0.0081081,
+     "cost_b": 0.008685449999999999,
+     "share_of_increase": 1.0
+    }
+   },
+   "model": {
+    "qwen2.5:1.5b": {
+     "cost_a": 0.0081081,
+     "cost_b": 0.008685449999999999,
+     "share_of_increase": 1.0
+    },
+    "qwen2.5:3b": {
+     "cost_a": 0.0031826999999999997,
+     "cost_b": 0.0031827,
+     "share_of_increase": 7.511576495959166e-16
+    }
+   }
+  }
+ }
+}

@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # Caches make repeated runs of an unchanged config instant. Turn them off to measure real latency and
     # run-to-run variance (DOCASSIST_LLM_CACHE=false DOCASSIST_QUERY_CACHE=false).
     llm_cache: bool = True
+    # Cost accounting: every model call for a request is logged to llm_usage, tagged with the serving release
+    usage_log: bool = True
+    release: str = "dev"
     query_cache: bool = True  # query embeddings; document embeddings are always cached by content hash
 
     # Connection pools for the query-time roles (one pool per role, shared by all requests)

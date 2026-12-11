@@ -118,6 +118,27 @@ CREATE TABLE IF NOT EXISTS tool_audit (
 );
 CREATE INDEX IF NOT EXISTS tool_audit_session_idx ON tool_audit (session_id, id);
 
+-- One row per model call made for a user request: where the money goes (docassist/usage.py)
+CREATE TABLE IF NOT EXISTS llm_usage (
+    id                bigserial PRIMARY KEY,
+    ts                timestamptz NOT NULL DEFAULT now(),
+    request_id        text NOT NULL,
+    path              text NOT NULL,              -- ask | agent
+    purpose           text NOT NULL,              -- answer | agent_step
+    step              int NOT NULL DEFAULT 0,
+    user_id           text,
+    release           text NOT NULL,
+    model             text NOT NULL,
+    prompt_tokens     int NOT NULL,
+    completion_tokens int NOT NULL,
+    cached            boolean NOT NULL DEFAULT false,
+    chunks            int,                        -- sources in the prompt (answers)
+    prompt_chars      int,
+    latency_ms        double precision
+);
+CREATE INDEX IF NOT EXISTS llm_usage_ts_idx ON llm_usage (ts);
+CREATE INDEX IF NOT EXISTS llm_usage_release_idx ON llm_usage (release);
+
 -- ---------------------------------------------------------------- synthetic business data (agent SQL tool)
 CREATE SCHEMA IF NOT EXISTS biz;
 CREATE TABLE IF NOT EXISTS biz.employees (

@@ -1,0 +1,9 @@
+# Price per 1 million tokens, in USD, used by `docassist costreport`. ILLUSTRATIVE: the local qwen models cost
+# nothing per token; these stand in for a hosted small model and the next tier up, as in docs/review/05.
+# Replace them with the provider's prices. "default" is the reference price used to separate "more tokens" from
+# "dearer tokens" in the report, and the price of any model not listed.
+models:
+  default:       {input: 0.15, output: 0.60}
+  qwen2.5:1.5b:  {input: 0.15, output: 0.60}
+  qwen2.5:3b:    {input: 0.30, output: 1.20}
+  fake:          {input: 0.0, output: 0.0}

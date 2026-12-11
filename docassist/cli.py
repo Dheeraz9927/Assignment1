@@ -290,6 +290,45 @@ def attack(rounds: int = 4, per_round: int = 5, attacker: str = "qwen2.5:3b",
 
 
 @app.command()
+def costsim(releases: str = "v1,v2,v2-fixed", seed: int = 5) -> None:
+    """Simulated traffic periods for the cost report: real model calls, usage logged per release."""
+    from docassist.evaluation.cost_sim import run_period
+
+    for r in releases.split(","):
+        out = run_period(r, seed, log=lambda m: typer.echo(m, err=True))
+        typer.echo(f"{r}: {out['requests']} requests - {out['note']}", err=True)
+
+
+@app.command()
+def costreport(a: str = typer.Option(..., help="release tag, or FROM..TO timestamps"),
+               b: str = typer.Option(..., help="release tag, or FROM..TO timestamps"),
+               prices: Path = typer.Option(None, help="price file (default eval/prices.yaml)")) -> None:
+    """Explain the change in model cost between two periods from the llm_usage log."""
+    import json
+
+    from docassist.config import get_settings
+    from docassist.usage import Period, compare, fetch, load_prices, report_md, summarise
+
+    def period(x: str) -> Period:
+        if ".." in x:
+            start, end = x.split("..", 1)
+            return Period(x, start=start, end=end)
+        return Period(x, release=x)
+
+    pr = load_prices(prices) if prices else load_prices()
+    sa, sb = summarise(fetch(period(a)), pr), summarise(fetch(period(b)), pr)
+    if not sa["calls"] or not sb["calls"]:
+        raise typer.BadParameter("no usage rows in one of the periods")
+    cmp = compare(sa, sb)
+    md = report_md(a, b, sa, sb, cmp)
+    typer.echo(md)
+    d = get_settings().eval_dir / "studies"
+    name = f"cost-report-{a}-{b}".replace("..", "_").replace(":", "")
+    (d / f"{name}.md").write_text(md + "\n")
+    (d / f"{name}.json").write_text(json.dumps({"a": sa, "b": sb, "compare": cmp}, indent=1, default=str))
+
+
+@app.command()
 def querycost(repeats: int = 5) -> None:
     """Calibrate the SQL guard's cost limit: planner estimate vs measured time for typical model-written SQL."""
     from docassist.evaluation.studies import run_query_cost

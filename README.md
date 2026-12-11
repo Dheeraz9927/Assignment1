@@ -99,7 +99,7 @@ uv run docassist agent -u dave "Which 3 projects have the largest budget?"
 ### Tests
 
 ```bash
-uv run pytest -q          # 225 tests, ~70 s. Needs Postgres; uses a separate docassist_test database
+uv run pytest -q          # 230 tests, ~70 s. Needs Postgres; uses a separate docassist_test database
 ```
 
 The tests use a deterministic hashing embedder and scripted LLMs, so they need no model server. The 6 UI smoke tests
@@ -177,7 +177,8 @@ Answers to the reviewers' second round of questions, each backed by code, tests 
 identity on pooled connections (tested through PgBouncer), run-to-run noise in the gate, p95 latency, load and
 cost over 1,000 questions, prompt injection through retrieved documents, a cost check on model-written SQL,
 HNSW index tuning with a standing index check in the gate, questions without identifiers, a model-based
-injection screen compared with the rules, and an attacker model that rewrites injections until they get through.
+injection screen compared with the rules, an attacker model that rewrites injections until they get through,
+and finding where the money went when the bill doubles.
 
 ## Repository layout
 
@@ -196,7 +197,7 @@ docassist/
   cli.py                 `docassist` command
 ui/                      Streamlit app (5 pages)
 eval/                    questions.jsonl, thresholds.yaml, baseline.json, results/
-tests/                   225 tests
+tests/                   230 tests
 docs/gate-failure.md     the failing gate run, explained
 ```
 

@@ -1,0 +1,119 @@
+{
+ "note": "Release-gate and paraphrased-set runs for docs/review/12-cost-doubled.md (full results are kept locally in eval/results/, which is not committed).",
+ "runs": [
+  {
+   "run_id": "20261211-124606-d6d8",
+   "what": "gate set, 8 chunks, temperature 0.3 (v2)",
+   "label": "cost-v2",
+   "top_k": 8,
+   "gen_temperature": 0.3,
+   "gate_passed": true,
+   "questions": 74,
+   "questions_passed": 74,
+   "metrics": {
+    "recall_at_5": 1.0,
+    "answer_correctness": 1.0,
+    "citation_recall": 0.8958,
+    "false_refusal_rate": 0.0,
+    "refusal_accuracy": 1.0,
+    "groundedness": 1.0
+   },
+   "newly_failing": []
+  },
+  {
+   "run_id": "20261211-124712-daa5",
+   "what": "gate set, 4 chunks",
+   "label": "cost-topk4",
+   "top_k": 4,
+   "gen_temperature": 0.0,
+   "gate_passed": true,
+   "questions": 74,
+   "questions_passed": 74,
+   "metrics": {
+    "recall_at_5": 1.0,
+    "answer_correctness": 1.0,
+    "citation_recall": 0.8958,
+    "false_refusal_rate": 0.0,
+    "refusal_accuracy": 1.0,
+    "groundedness": 1.0
+   },
+   "newly_failing": []
+  },
+  {
+   "run_id": "20261211-124749-a07e",
+   "what": "gate set, 3 chunks",
+   "label": "cost-topk3",
+   "top_k": 3,
+   "gen_temperature": 0.0,
+   "gate_passed": true,
+   "questions": 74,
+   "questions_passed": 74,
+   "metrics": {
+    "recall_at_5": 1.0,
+    "answer_correctness": 1.0,
+    "citation_recall": 0.8958,
+    "false_refusal_rate": 0.0,
+    "refusal_accuracy": 1.0,
+    "groundedness": 1.0
+   },
+   "newly_failing": []
+  },
+  {
+   "run_id": "20261211-124841-7e87",
+   "what": "paraphrased set, 3 chunks",
+   "label": "para-k3",
+   "top_k": 3,
+   "gen_temperature": 0.0,
+   "gate_passed": false,
+   "questions": 40,
+   "questions_passed": 26,
+   "metrics": {
+    "recall_at_5": 0.65,
+    "answer_correctness": 0.65,
+    "citation_recall": 0.575,
+    "false_refusal_rate": 0.1,
+    "refusal_accuracy": null,
+    "groundedness": 0.7639
+   },
+   "newly_failing": null
+  },
+  {
+   "run_id": "20261211-124922-49ef",
+   "what": "paraphrased set, 5 chunks (shipped)",
+   "label": "para-k5",
+   "top_k": 5,
+   "gen_temperature": 0.0,
+   "gate_passed": false,
+   "questions": 40,
+   "questions_passed": 29,
+   "metrics": {
+    "recall_at_5": 0.85,
+    "answer_correctness": 0.725,
+    "citation_recall": 0.7,
+    "false_refusal_rate": 0.125,
+    "refusal_accuracy": null,
+    "groundedness": 0.8286
+   },
+   "newly_failing": null
+  },
+  {
+   "run_id": "20261211-124942-62e4",
+   "what": "paraphrased set, 8 chunks",
+   "label": "para-k8",
+   "top_k": 8,
+   "gen_temperature": 0.0,
+   "gate_passed": false,
+   "questions": 40,
+   "questions_passed": 29,
+   "metrics": {
+    "recall_at_5": 0.85,
+    "answer_correctness": 0.725,
+    "citation_recall": 0.7,
+    "false_refusal_rate": 0.15,
+    "refusal_accuracy": null,
+    "groundedness": 0.8529
+   },
+   "newly_failing": null
+  }
+ ]
+}

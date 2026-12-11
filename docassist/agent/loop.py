@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from dataclasses import dataclass, field
 
+from docassist import usage
 from docassist.agent.audit import ToolContext, write_audit
 from docassist.agent.sql_guard import roles_for
 from docassist.agent.tools import TOOL_SPECS, TOOLS, schema_description
@@ -79,8 +81,11 @@ def run_agent(user_id: str, message: str, session_id: str | None = None, llm: Ch
     final = None
     seen: set[str] = set()
     stuck = False
-    for _ in range(s.agent_max_steps):
+    for step in range(s.agent_max_steps):
+        t_call = time.perf_counter()
         resp = llm.chat(messages, tools=TOOL_SPECS, max_tokens=400)
+        usage.record(session_id, "agent", "agent_step", llm.model, resp.get("usage"), user_id=user_id, step=step,
+                     prompt_chars=usage.prompt_chars(messages), latency_ms=round((time.perf_counter() - t_call) * 1000, 2))
         calls = resp.get("tool_calls") or []
         if not calls:
             final = resp.get("content", "").strip()

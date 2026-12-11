@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import re
 import time
+import uuid
 from dataclasses import dataclass, field
 
+from docassist import usage
 from docassist.answer.llm import ChatLLM, get_llm
 from docassist.config import get_settings
 from docassist.retrieval.search import Hit, search
@@ -132,7 +134,7 @@ def _answer(user_id: str, question: str, llm: ChatLLM | None, answerer: str | No
     retrieved = [{"n": i, "chunk_id": h.chunk_id, "doc_id": h.doc_id, "title": h.title, "score": h.score,
                   "vector_rank": h.vector_rank, "keyword_rank": h.keyword_rank, "snippet": h.text[:400]}
                  for i, h in enumerate(hits, start=1)]
-    debug = dict(res.debug, answerer=answerer, principals=res.principals, _t0=t0)
+    debug = dict(res.debug, answerer=answerer, principals=res.principals, _t0=t0, request_id=uuid.uuid4().hex[:12])
     debug["search_ms"] = res.debug["total_ms"]
     if scr.withheld:
         debug["withheld"] = scr.withheld
@@ -147,8 +149,12 @@ def _answer(user_id: str, question: str, llm: ChatLLM | None, answerer: str | No
         raw = extractive_answer(question, hits)
     else:
         llm = llm or get_llm()
-        resp = llm.chat(build_prompt(question, hits), max_tokens=200)
+        messages = build_prompt(question, hits)
+        resp = llm.chat(messages, max_tokens=200)
         raw = resp["content"].strip()
+        usage.record(debug["request_id"], "ask", "answer", llm.model, resp.get("usage"), user_id=user_id,
+                     chunks=len(hits), prompt_chars=usage.prompt_chars(messages),
+                     latency_ms=round((time.perf_counter() - t1) * 1000, 2))
         debug["model"] = llm.model
         debug["usage"] = resp.get("usage")
     debug["generate_ms"] = round((time.perf_counter() - t1) * 1000, 2)

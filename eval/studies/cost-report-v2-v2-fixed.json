@@ -1,0 +1,179 @@
+{
+ "a": {
+  "requests": 97,
+  "calls": 106,
+  "paid_calls": 106,
+  "cost": 0.0223455,
+  "calls_per_request": 1.092783505154639,
+  "cache_share": 0.0,
+  "prompt_tokens_per_call": 1127.745283018868,
+  "completion_tokens_per_call": 34.113207547169814,
+  "ref_cost_per_paid_call": 0.00018962971698113207,
+  "price_index": 1.111674937502332,
+  "cost_per_request": 0.0002303659793814433,
+  "chunks_per_answer": 7.875,
+  "agent_calls_per_request": {
+   "n": 9,
+   "mean": 2.0,
+   "max": 2
+  },
+  "by_path": {
+   "ask": {
+    "cost": 0.017856,
+    "calls": 88,
+    "prompt_tokens": 108864,
+    "requests": 88
+   },
+   "agent": {
+    "cost": 0.0044895000000000004,
+    "calls": 18,
+    "prompt_tokens": 10677,
+    "requests": 9
+   }
+  },
+  "by_purpose": {
+   "answer": {
+    "cost": 0.017856,
+    "calls": 88,
+    "prompt_tokens": 108864,
+    "requests": 88
+   },
+   "agent_step": {
+    "cost": 0.0044895000000000004,
+    "calls": 18,
+    "prompt_tokens": 10677,
+    "requests": 9
+   }
+  },
+  "by_model": {
+   "qwen2.5:1.5b": {
+    "cost": 0.017856,
+    "calls": 88,
+    "prompt_tokens": 108864,
+    "requests": 88
+   },
+   "qwen2.5:3b": {
+    "cost": 0.0044895000000000004,
+    "calls": 18,
+    "prompt_tokens": 10677,
+    "requests": 9
+   }
+  }
+ },
+ "b": {
+  "requests": 97,
+  "calls": 106,
+  "paid_calls": 72,
+  "cost": 0.01186815,
+  "calls_per_request": 1.092783505154639,
+  "cache_share": 0.3207547169811321,
+  "prompt_tokens_per_call": 807.5555555555555,
+  "completion_tokens_per_call": 36.0,
+  "ref_cost_per_paid_call": 0.00014273333333333332,
+  "price_index": 1.154848785614199,
+  "cost_per_request": 0.0001223520618556701,
+  "chunks_per_answer": 4.875,
+  "agent_calls_per_request": {
+   "n": 9,
+   "mean": 2.0,
+   "max": 2
+  },
+  "by_path": {
+   "ask": {
+    "cost": 0.008685449999999999,
+    "calls": 88,
+    "prompt_tokens": 50943,
+    "requests": 88
+   },
+   "agent": {
+    "cost": 0.0031827,
+    "calls": 18,
+    "prompt_tokens": 7201,
+    "requests": 9
+   }
+  },
+  "by_purpose": {
+   "answer": {
+    "cost": 0.008685449999999999,
+    "calls": 88,
+    "prompt_tokens": 50943,
+    "requests": 88
+   },
+   "agent_step": {
+    "cost": 0.0031827,
+    "calls": 18,
+    "prompt_tokens": 7201,
+    "requests": 9
+   }
+  },
+  "by_model": {
+   "qwen2.5:1.5b": {
+    "cost": 0.008685449999999999,
+    "calls": 88,
+    "prompt_tokens": 50943,
+    "requests": 88
+   },
+   "qwen2.5:3b": {
+    "cost": 0.0031827,
+    "calls": 18,
+    "prompt_tokens": 7201,
+    "requests": 9
+   }
+  }
+ },
+ "compare": {
+  "cost_ratio": 0.5311203598039873,
+  "factors": {
+   "requests": 1.0,
+   "model calls per request": 1.0,
+   "share of calls not served by the cache": 0.6792452830188679,
+   "tokens per paid call (at a fixed price)": 0.7526949657765671,
+   "model price mix": 1.0388367558315816
+  },
+  "log_shares": {
+   "requests": -0.0,
+   "model calls per request": -0.0,
+   "share of calls not served by the cache": 0.6112411189638043,
+   "tokens per paid call (at a fixed price)": 0.4489731561281905,
+   "model price mix": -0.060214275091994555
+  },
+  "breakdown": {
+   "path": {
+    "agent": {
+     "cost_a": 0.0044895000000000004,
+     "cost_b": 0.0031827,
+     "share_of_increase": 0.12472619507795388
+    },
+    "ask": {
+     "cost_a": 0.017856,
+     "cost_b": 0.008685449999999999,
+     "share_of_increase": 0.8752738049220461
+    }
+   },
+   "purpose": {
+    "agent_step": {
+     "cost_a": 0.0044895000000000004,
+     "cost_b": 0.0031827,
+     "share_of_increase": 0.12472619507795388
+    },
+    "answer": {
+     "cost_a": 0.017856,
+     "cost_b": 0.008685449999999999,
+     "share_of_increase": 0.8752738049220461
+    }
+   },
+   "model": {
+    "qwen2.5:1.5b": {
+     "cost_a": 0.017856,
+     "cost_b": 0.008685449999999999,
+     "share_of_increase": 0.8752738049220461
+    },
+    "qwen2.5:3b": {
+     "cost_a": 0.0044895000000000004,
+     "cost_b": 0.0031827,
+     "share_of_increase": 0.12472619507795388
+    }
+   }
+  }
+ }
+}
