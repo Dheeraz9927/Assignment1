@@ -94,6 +94,10 @@ jobs:
 
       - name: Run evaluation with release gate
         run: uv run docassist eval --gate --label "ci-${{ github.sha }}" --summary-md "$GITHUB_STEP_SUMMARY"
+        env:
+          # DEMO: a latency "optimisation" - stop the HNSW scan once ef_search candidates are found, even when the
+          # permission filter removes most of them. Tests still pass; the gate's index check must fail.
+          DOCASSIST_HNSW_ITERATIVE_SCAN: "off"
 
       - name: Upload evaluation report
         if: always()
