@@ -84,10 +84,11 @@ def _rows(cur, sql: str, params: dict) -> list[Hit]:
 
 
 def search(user_id: str, query: str, top_k: int | None = None, hybrid: bool | None = None,
-           apply_acl: bool = True, explain: bool = False) -> SearchResult:
+           apply_acl: bool = True, explain: bool = False, vector: bool = True) -> SearchResult:
     """Search as `user_id`. `apply_acl=False` exists only so tests/the leakage demo can prove what RLS blocks;
     even then the RLS policy still applies because the query runs as app_reader.
-    `explain=True` also counts how many nearby chunks the ACL withheld (an extra query; UI only)."""
+    `explain=True` also counts how many nearby chunks the ACL withheld (an extra query; UI only).
+    `vector=False` with hybrid=True: keyword search only (measurement)."""
     s = get_settings()
     top_k = top_k or s.top_k
     hybrid = s.hybrid if hybrid is None else hybrid
@@ -103,7 +104,7 @@ def search(user_id: str, query: str, top_k: int | None = None, hybrid: bool | No
         vsql, fsql = vsql.replace(ACL_PREDICATE, "TRUE"), fsql.replace(ACL_PREDICATE, "TRUE")
     with reader_conn(principals) as conn, conn.cursor() as cur:
         t_conn = time.perf_counter()
-        vec_hits = _rows(cur, vsql, params)
+        vec_hits = _rows(cur, vsql, params) if vector else []
         t_vec = time.perf_counter()
         kw_hits = _rows(cur, fsql, params) if hybrid else []
         t_kw = time.perf_counter()

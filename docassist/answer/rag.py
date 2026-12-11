@@ -27,6 +27,7 @@ Rules:
 - Keep the answer to one or two sentences."""
 
 CITE_RE = re.compile(r"\[(\d+)\]")
+NUM_RE = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*(?![\w])")
 WORD_RE = re.compile(r"[a-z0-9][a-z0-9\-\.]*")
 STOP = set("the a an of in on for to is was what who how many much and or by with does did do under according "
            "are be its it this that which from at as after".split())
@@ -73,7 +74,16 @@ def _repair_citations(answer: str, hits: list[Hit]) -> list[int]:
     best = max(range(len(hits)), key=lambda i: len(at & set(tokens(hits[i].text))), default=None)
     if best is None:
         return []
-    return [best + 1] if len(at & set(tokens(hits[best].text))) / len(at) >= 0.6 else []
+    if len(at & set(tokens(hits[best].text))) / len(at) >= 0.6:
+        return [best + 1]
+    # The model may answer in the question's words rather than the source's ("their manager gets called after 45
+    # minutes" for "pages are escalated ... after 45 minutes"). Then cite the source that contains every number in
+    # the answer - the key fact is verifiably in it - if exactly one retrieved source does.
+    nums = set(NUM_RE.findall(answer))
+    if not nums:
+        return []
+    having = [i for i, h in enumerate(hits) if nums <= set(NUM_RE.findall(h.text))]
+    return [having[0] + 1] if len(having) == 1 else []
 
 
 def extractive_answer(question: str, hits: list[Hit]) -> str:

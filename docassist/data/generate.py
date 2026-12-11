@@ -809,7 +809,16 @@ def generate(seed: int = 42, data_dir: Path | None = None, eval_dir: Path | None
     with open(eval_dir / "questions.jsonl", "w") as f:
         for it in items:
             f.write(json.dumps(it) + "\n")
-    return {"documents": len(g.docs), "users": len(g.users), "groups": len(g.groups), "eval_items": len(items)}
+    # questions that describe the document instead of naming it (docassist/data/paraphrase.py); reported
+    # separately from the gate set
+    from docassist.data.paraphrase import paraphrase_items
+
+    para, _ = paraphrase_items(seed)
+    with open(eval_dir / "paraphrase.jsonl", "w") as f:
+        for it in para:
+            f.write(json.dumps(it) + "\n")
+    return {"documents": len(g.docs), "users": len(g.users), "groups": len(g.groups), "eval_items": len(items),
+            "paraphrase_items": len(para)}
 
 
 def bench_questions(n: int = 1000, seed: int = 42) -> list[dict]:

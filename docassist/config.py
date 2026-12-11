@@ -76,7 +76,8 @@ class Settings(BaseSettings):
     # Measurement only: exact nearest-neighbour search instead of the approximate HNSW index, so a retrieval
     # comparison measures chunking and embeddings rather than the luck of an index build. Slow at scale.
     exact_search: bool = False
-    hnsw_ef_search: int = 100  # HNSW candidate list per query: higher = better recall, slower
+    hnsw_ef_search: int = 400  # HNSW candidate list per query (tuning: docs/review/08-hnsw-tuning.md)
+    hnsw_iterative_scan: str = "relaxed_order"  # pgvector 0.8: keep scanning when the ACL filter removes rows
     rrf_k: int = 60
 
     # Agent

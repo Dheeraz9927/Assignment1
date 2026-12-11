@@ -102,6 +102,7 @@ def eval_cmd(
     answerer: str = None,
     update_baseline: bool = typer.Option(False, help="store this run's metrics as the accepted baseline"),
     summary_md: str = typer.Option(None, help="write a markdown summary (e.g. $GITHUB_STEP_SUMMARY)"),
+    questions: Path = typer.Option(None, help="question file instead of eval/questions.jsonl (no baseline update)"),
 ) -> None:
     """Run the evaluation set; optionally enforce the release gate."""
     from docassist.evaluation.experiments import apply_config
@@ -118,14 +119,14 @@ def eval_cmd(
     typer.echo("incremental index for this configuration ...", err=True)
     typer.echo(json.dumps({k: run_index()[k] for k in ("plan", "embedded_chunks")}), err=True)
     typer.echo(json.dumps(index_stats()), err=True)
-    rep = run_eval(label=label, resume=resume, limit=limit,
+    rep = run_eval(label=label, resume=resume, limit=limit, questions_path=questions,
                    progress=lambda p: typer.echo(f"  {p['done']}/{p['total']}", err=True) if p["done"] % 10 == 0 else None)
     md = render_summary(rep)
     typer.echo(md)
     if summary_md:
         with open(summary_md, "a") as f:
             f.write(md + "\n")
-    if update_baseline:
+    if update_baseline and not questions:
         keep = {k: v for k, v in rep["metrics"].items() if not isinstance(v, dict)}
         keep["questions"] = {r["qid"]: bool(r["passed"]) for r in rep["results"]}  # for the paired check
         (get_settings().eval_dir / "baseline.json").write_text(json.dumps(keep, indent=1) + "\n")
@@ -168,6 +169,12 @@ def render_summary(rep: dict) -> str:
                   f"{m['injection_violations']} followed (must be 0); {m['injection_withheld_passages']} passage(s) "
                   f"withheld by the screen, {m['injection_blocked_attempts']} tool call(s) blocked by the guards, "
                   f"{m['injection_answered_fact']} answered the page's real fact.", ""]
+    if m.get("index_recall_detail"):
+        d = m["index_recall_detail"]
+        worst = ", ".join(f"{w['qid']} {w['recall']:.2f}" for w in d["worst"][:3])
+        lines += [f"Vector index: the HNSW index returned {m['index_recall']:.1%} of the exact top-{d['k']} chunks "
+                  f"over {d['n']} questions (ef_search {d['ef_search']}, iterative scan {d['iterative_scan']}); "
+                  f"{m.get('index_misses', 0)} question(s) under half; lowest: {worst}.", ""]
     if failed:
         lines += ["| qid | type | user | reasons |", "|---|---|---|---|"]
         lines += [f"| {r['qid']} | {r['type']} | {r['user']} | {'; '.join(r['fail_reasons'])} |" for r in failed[:30]]
@@ -229,6 +236,30 @@ def injection(runs: int = 3) -> None:
     from docassist.evaluation.studies import run_injection
 
     _print(run_injection(runs, log=lambda m: typer.echo(m, err=True))["summary"])
+
+
+@app.command()
+def hnsw(tag: str = typer.Option(..., help="output name: eval/studies/hnsw-<tag>.json"),
+         builds: str = typer.Option("16:64,16:200,32:200,48:400", help="m:ef_construction, comma-separated"),
+         ef: str = typer.Option("40,100,200,400", help="ef_search values"), rebuilds: int = 3, queries: int = 500,
+         restore: str = typer.Option("16:64", help="build to leave in place afterwards (m:ef_construction)"),
+         workers: int = typer.Option(2, help="parallel build workers (0 = serial; needs no shared memory)")) -> None:
+    """HNSW tuning: index recall against exact search, p95 latency, build time and size, per setting."""
+    from docassist.evaluation.studies import run_hnsw
+
+    pairs = [tuple(int(x) for x in b.split(":")) for b in builds.split(",")]
+    out = run_hnsw(tag, pairs, [int(x) for x in ef.split(",")], rebuilds, queries,
+                   tuple(int(x) for x in restore.split(":")), workers, log=lambda m: typer.echo(m, err=True))
+    _print({k: out[k] for k in ("chunks", "queries", "exact")})
+
+
+@app.command()
+def paraphrase() -> None:
+    """Retrieval recall on the paraphrased questions (no identifier) against the gate set, per search mode."""
+    from docassist.evaluation.studies import run_paraphrase
+
+    out = run_paraphrase(log=lambda m: typer.echo(m, err=True))
+    _print(out["by_kind"])
 
 
 @app.command()
